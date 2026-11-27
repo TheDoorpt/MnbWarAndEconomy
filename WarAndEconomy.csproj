@@ -1,0 +1,89 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <Version>0.0.1</Version>
+        <TargetFrameworks>net472;net6.0</TargetFrameworks>
+        <Platforms>x64</Platforms>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+        <LangVersion>10.0</LangVersion>
+        <Nullable>enable</Nullable>
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <ModuleId>$(MSBuildProjectName)</ModuleId>
+        <ModuleName>$(MSBuildProjectName)</ModuleName>
+        <ModuleUrl></ModuleUrl>
+        <GameFolder>$(BANNERLORD_GAME_DIR)</GameFolder>
+        <GameFolder Condition="'$(GameFolder)' == ''">D:\SteamLibrary\steamapps\common\Mount &amp; Blade II Bannerlord</GameFolder>
+        <GameBinariesFolder Condition="'$(GameBinariesFolder)' == ''">Win64_Shipping_Client</GameBinariesFolder>
+        <SkipModInstall Condition="'$(SkipModInstall)' == ''">true</SkipModInstall>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+        <ModuleBinariesFolder>Win64_Shipping_Client</ModuleBinariesFolder>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net6.0'">
+        <ModuleBinariesFolder>Gaming.Desktop.x64_Shipping_Client</ModuleBinariesFolder>
+    </PropertyGroup>
+
+    <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SkipModInstall)' != 'true'">
+        <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+              Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\PostBuild.ps1&quot; -Name &quot;$(ModuleId)&quot; -Dll &quot;$(TargetPath)&quot; -Game &quot;$(GameFolder)&quot; -BinariesFolder &quot;$(ModuleBinariesFolder)&quot;" />
+    </Target>
+
+    <ItemGroup>
+        <Compile Remove="tests/**/*.cs;src/**/obj/**/*.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="$(GameFolder)\bin\$(GameBinariesFolder)\Newtonsoft.Json.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\bin\$(GameBinariesFolder)\TaleWorlds.*.dll"
+                   Exclude="$(GameFolder)\bin\$(GameBinariesFolder)\TaleWorlds.Native.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\Modules\Native\bin\$(GameBinariesFolder)\*.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\Modules\SandBox\bin\$(GameBinariesFolder)\*.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\Modules\SandBoxCore\bin\$(GameBinariesFolder)\*.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\Modules\StoryMode\bin\$(GameBinariesFolder)\*.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\Modules\CustomBattle\bin\$(GameBinariesFolder)\*.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="$(GameFolder)\Modules\BirthAndDeath\bin\$(GameBinariesFolder)\*.dll">
+            <HintPath>%(Identity)</HintPath>
+            <Private>False</Private>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Nullable" Version="1.3.1" PrivateAssets="all"
+                          IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+        <PackageReference Include="IsExternalInit" Version="1.0.3" PrivateAssets="all"
+                          IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+        <!-- Deployment is handled only by PostBuild.ps1, not by the package's automatic build targets. -->
+        <PackageReference Include="Bannerlord.BuildResources" Version="1.1.0.124" PrivateAssets="all"
+                          IncludeAssets="runtime; native; contentfiles; analyzers" />
+        <PackageReference Include="Lib.Harmony" Version="2.3.3" IncludeAssets="compile" />
+        <PackageReference Include="Harmony.Extensions" Version="3.2.0.77" PrivateAssets="all"
+                          IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+        <PackageReference Include="BUTR.Harmony.Analyzer" Version="1.0.1.50" PrivateAssets="all"
+                          IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+        <PackageReference Include="Bannerlord.UIExtenderEx" Version="2.13.2" IncludeAssets="compile" />
+        <PackageReference Include="Bannerlord.UIExtenderEx.Analyzers" Version="2.13.3.3" PrivateAssets="all"
+                          IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+        <PackageReference Include="Bannerlord.ButterLib" Version="2.11.1" IncludeAssets="compile" />
+    </ItemGroup>
+</Project>

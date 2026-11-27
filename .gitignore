@@ -1,0 +1,7 @@
+.vs/
+bin/
+obj/
+dist/
+opencode.json
+*.user
+*.suo

@@ -1,0 +1,23 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build",
+            "command": "dotnet",
+            "type": "process",
+            "args": ["build", "WarAndEconomy.sln", "-p:SkipModInstall=true"],
+            "problemMatcher": "$msCompile",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "install mod (Steam/GOG/Epic)",
+            "command": "dotnet",
+            "type": "process",
+            "args": ["build", "WarAndEconomy.csproj", "-f", "net472", "-p:SkipModInstall=false"],
+            "problemMatcher": "$msCompile"
+        }
+    ]
+}

@@ -1,0 +1,43 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Start Debugging [net472] (Steam/GOG/Epic)",
+            "type": "dotnet",
+            "request": "launch",
+            "projectPath": "${workspaceFolder}\\WarAndEconomy.csproj",
+            "launchConfigurationId": "TargetFramework=net472;Bannerlord"
+        },
+        {
+            "name": "Attach to Bannerlord [net472] (Steam/GOG/Epic)",
+            "type": "clr",
+            "request": "attach",
+            "processName": "Bannerlord.exe"
+        },
+        {
+            "name": "Attach to BLSE Bannerlord [net472] (Steam/GOG/Epic)",
+            "type": "clr",
+            "request": "attach",
+            "processName": "Bannerlord.BLSE.Standalone.exe"
+        },
+        {
+            "name": "Start Debugging [net6.0] (Xbox)",
+            "type": "dotnet",
+            "request": "launch",
+            "projectPath": "${workspaceFolder}\\WarAndEconomy.csproj",
+            "launchConfigurationId": "TargetFramework=net6.0;Bannerlord"
+        },
+        {
+            "name": "Attach to Bannerlord [net6.0] (Xbox)",
+            "type": "coreclr",
+            "request": "attach",
+            "processName": "Bannerlord.exe"
+        },
+        {
+            "name": "Attach to BLSE Bannerlord [net6.0] (Xbox)",
+            "type": "coreclr",
+            "request": "attach",
+            "processName": "Bannerlord.BLSE.Standalone.exe"
+        }
+    ]
+}
