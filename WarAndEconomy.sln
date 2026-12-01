@@ -1,24 +1,35 @@
-Microsoft Visual Studio Solution File, Format Version 12.00
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.14.36623.8
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WarAndEconomy", "WarAndEconomy.csproj", "{C8804BF5-32B5-4B93-85A8-32D58BC4B16E}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WarAndEconomy.Tests", "tests\WarAndEconomy.Tests\WarAndEconomy.Tests.csproj", "{47B0A25B-791B-4DB5-AA04-78557D56E736}"
+EndProject
 Global
-    GlobalSection(SolutionConfigurationPlatforms) = preSolution
-        Debug|x64 = Debug|x64
-        Release|x64 = Release|x64
-    EndGlobalSection
-    GlobalSection(ProjectConfigurationPlatforms) = postSolution
-        {C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Debug|x64.ActiveCfg = Debug|x64
-        {C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Debug|x64.Build.0 = Debug|x64
-        {C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Release|x64.ActiveCfg = Release|x64
-        {C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Release|x64.Build.0 = Release|x64
-    EndGlobalSection
-    GlobalSection(SolutionProperties) = preSolution
-        HideSolutionNode = FALSE
-    EndGlobalSection
-    GlobalSection(ExtensibilityGlobals) = postSolution
-        SolutionGuid = {95538C85-3DFD-4C2B-B0E2-FC95762457BA}
-    EndGlobalSection
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Debug|x64.ActiveCfg = Debug|x64
+		{C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Debug|x64.Build.0 = Debug|x64
+		{C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Release|x64.ActiveCfg = Release|x64
+		{C8804BF5-32B5-4B93-85A8-32D58BC4B16E}.Release|x64.Build.0 = Release|x64
+		{47B0A25B-791B-4DB5-AA04-78557D56E736}.Debug|x64.ActiveCfg = Debug|x64
+		{47B0A25B-791B-4DB5-AA04-78557D56E736}.Debug|x64.Build.0 = Debug|x64
+		{47B0A25B-791B-4DB5-AA04-78557D56E736}.Release|x64.ActiveCfg = Release|x64
+		{47B0A25B-791B-4DB5-AA04-78557D56E736}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{47B0A25B-791B-4DB5-AA04-78557D56E736} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {95538C85-3DFD-4C2B-B0E2-FC95762457BA}
+	EndGlobalSection
 EndGlobal
