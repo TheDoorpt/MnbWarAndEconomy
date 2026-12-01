@@ -1,12 +1,23 @@
 using Bannerlord.UIExtenderEx;
 using HarmonyLib;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using WarAndEconomy.Equipment;
 
 namespace WarAndEconomy {
     /// <summary>
     /// Provides the entry point for the WarAndEconomy module.
     /// </summary>
     public class SubModule : MBSubModuleBase {
+        /// <summary>Registers the opt-in equipment preparation registry for new and loaded campaigns.</summary>
+        protected override void OnGameStart(Game game, IGameStarter gameStarter) {
+            base.OnGameStart(game, gameStarter);
+            if (game.GameType is Campaign && gameStarter is CampaignGameStarter campaignStarter) {
+                campaignStarter.AddBehavior(new EquipmentPrototypeCampaignBehavior());
+            }
+        }
+
         /// <summary>
         /// Registers this module's Harmony patches and UI extensions.
         /// </summary>
