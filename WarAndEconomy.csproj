@@ -85,5 +85,6 @@
         <PackageReference Include="Bannerlord.UIExtenderEx.Analyzers" Version="2.13.3.3" PrivateAssets="all"
                           IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
         <PackageReference Include="Bannerlord.ButterLib" Version="2.11.1" IncludeAssets="compile" />
+        <PackageReference Include="Bannerlord.MCM" Version="5.13.1" IncludeAssets="compile" />
     </ItemGroup>
 </Project>
