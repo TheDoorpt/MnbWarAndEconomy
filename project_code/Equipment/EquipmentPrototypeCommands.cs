@@ -1,19 +1,24 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
 
 namespace WarAndEconomy.Equipment {
     /// <summary>Exposes opt-in preparation and read-only diagnostics through the in-game console.</summary>
     public static class EquipmentPrototypeCommands {
-        /// <summary>Lists the implemented commands and their preparation-only scope.</summary>
+        /// <summary>Lists implemented commands and the separate preparation and combat opt-ins.</summary>
         [CommandLineFunctionality.CommandLineArgumentFunction("help", "wae")]
         public static string Help(List<string> arguments) {
-            return "Preparation-only prototype; combat equipment is NOT changed. Use a disposable test save.\n"
+            return "Two-soldier prototype. Combat is OFF until explicitly enabled. Use a disposable test save.\n"
                 + "wae.help\nwae.debug on|off (mutations require game cheat mode; resets on load)\n"
                 + "wae.equipment_inventory (read-only troop IDs, exact sword/modifier keys, and locks)\n"
                 + "wae.setup_equipment <troop_id> <sword_1_id> <modifier_1_id|none> <sword_2_id> <modifier_2_id|none>\n"
                 + "wae.check_equipment (read-only registry, references, and snapshot balance)\n"
                 + "wae.cleanup_equipment (returns only the reserved pair once; requires debug mode)\n"
+                + "wae.equipment_combat on (requires debug and an active reservation; cleanup is blocked afterwards)\n"
+                + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
                 + "Example syntax: wae.setup_equipment troop_id sword_a none sword_b modifier_id\n"
                 + "Replace example IDs with actual values from wae.equipment_inventory. No troops or items are created.";
@@ -61,7 +66,48 @@ namespace WarAndEconomy.Equipment {
                 return "Usage: wae.check_equipment";
             }
             EquipmentPrototypeCampaignBehavior? behavior = GetBehavior();
-            return behavior != null ? behavior.Describe() : "No active prototype campaign behavior.";
+            if (behavior == null) {
+                return "No active prototype campaign behavior.";
+            }
+            EquipmentBattleCampaignBehavior? combat = EquipmentBattleCampaignBehavior.Current();
+            return behavior.Describe() + (combat != null ? "\n" + combat.Describe() : "");
+        }
+
+        /// <summary>Explicitly enables the narrow battle prototype without creating troops or items.</summary>
+        [CommandLineFunctionality.CommandLineArgumentFunction("equipment_combat", "wae")]
+        public static string Combat(List<string> arguments) {
+            if (arguments.Count != 1 || arguments[0] != "on") {
+                return "Usage: wae.equipment_combat on. Load the original save to end combat testing.";
+            }
+            EquipmentBattleCampaignBehavior? behavior = EquipmentBattleCampaignBehavior.Current();
+            return behavior != null ? behavior.Enable() : "No active combat prototype behavior.";
+        }
+
+        /// <summary>Exports existing diagnostics without changing campaign state or overwriting prior reports.</summary>
+        [CommandLineFunctionality.CommandLineArgumentFunction("equipment_report", "wae")]
+        public static string Report(List<string> arguments) {
+            if (arguments.Count != 0) {
+                return "Usage: wae.equipment_report";
+            }
+            EquipmentPrototypeCampaignBehavior? behavior = GetBehavior();
+            if (behavior == null) {
+                return "No active prototype campaign behavior.";
+            }
+            try {
+                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "Mount and Blade II Bannerlord", "WarAndEconomy", "Reports");
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, "equipment-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")
+                    + "-" + Guid.NewGuid().ToString("N") + ".txt");
+                using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.WriteLine(Check(new List<string>()));
+                writer.WriteLine(behavior.DescribeInventory());
+                return "Equipment diagnostics written to: " + path;
+            }
+            catch (Exception exception) {
+                return "Could not write equipment report: " + exception.Message;
+            }
         }
 
         /// <summary>Returns only still-reserved items and refuses repeated returns.</summary>

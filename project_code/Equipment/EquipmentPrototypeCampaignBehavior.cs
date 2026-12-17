@@ -10,8 +10,8 @@ using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace WarAndEconomy.Equipment {
-    /// <summary>Stores a one-shot, preparation-only registry of two soldiers and their reserved swords.</summary>
-    /// <remarks>No battle equipment or casualty patches are enabled at this milestone.</remarks>
+    /// <summary>Stores a one-shot registry of two soldiers and their reserved swords.</summary>
+    /// <remarks>Combat integration requires a separate explicit opt-in after preparation.</remarks>
     public sealed class EquipmentPrototypeCampaignBehavior : CampaignBehaviorBase {
         private const int CurrentSchema = 1;
         private const int Empty = 0;
@@ -102,7 +102,7 @@ namespace WarAndEconomy.Equipment {
                 return "Inventory lock information is unavailable; preparation is disabled.";
             }
             var locks = new HashSet<string>(lockIds, StringComparer.Ordinal);
-            var text = new StringBuilder("Preparation only; combat equipment is NOT changed.\nFoot troops:\n");
+            var text = new StringBuilder("Exact inventory keys; combat requires wae.equipment_combat on.\nFoot troops:\n");
             foreach (TroopRosterElement entry in party.MemberRoster.GetTroopRoster()) {
                 CharacterObject? troop = entry.Character;
                 if (troop != null && !troop.IsHero && !troop.IsMounted) {
@@ -197,6 +197,10 @@ namespace WarAndEconomy.Equipment {
             if (_phase != Reserved) {
                 return "No releasable reservation. Repeated cleanup never returns extra items.";
             }
+            EquipmentBattleCampaignBehavior? combat = EquipmentBattleCampaignBehavior.Current();
+            if (combat != null && combat.HasCommitment) {
+                return "Combat ownership is committed or uncertain. Cleanup cannot return combat equipment; load the original test save.";
+            }
             if (!ReferencesAreValid() || _owner != party.Party) {
                 return "Stored item/modifier or owner references do not match. No items returned; load the original test save.";
             }
@@ -220,7 +224,7 @@ namespace WarAndEconomy.Equipment {
         /// <summary>Reports stored ownership and snapshot balances; inventory changes are not automatically repaired.</summary>
         internal string Describe() {
             var text = new StringBuilder($"schema={_schema}; phase={_phase} (0=empty, 1=reserved, 2=returned, 3=recovery); debug={_debugEnabled}\n");
-            text.AppendLine("Preparation only. No combat, casualties, upgrades, or loot integration.");
+            text.AppendLine("Fixed two-soldier prototype. Combat requires explicit opt-in; upgrades are not integrated.");
             if (_phase == Empty) {
                 return text.Append("No prototype scenario.").ToString();
             }
@@ -244,8 +248,18 @@ namespace WarAndEconomy.Equipment {
                 return text.Append("Inventory ownership is uncertain. No balance or automatic return is claimed.").ToString();
             }
             int held = _phase == Reserved ? 1 : 0;
-            long firstObserved = (long)Count(party.ItemRoster, _firstSword) + held;
-            long secondObserved = (long)Count(party.ItemRoster, _secondSword) + held;
+            EquipmentBattleCampaignBehavior? combat = EquipmentBattleCampaignBehavior.Current();
+            int firstHeld = held, secondHeld = held;
+            if (held != 0 && combat != null && combat.HasCommitment) {
+                if (combat.HasFault) {
+                    return text.Append("Combat ownership is uncertain. No balance or automatic return is claimed; load the original test save.").ToString();
+                }
+                firstHeld = combat.HeldCount(0);
+                secondHeld = combat.HeldCount(1);
+                text.AppendLine("After combat, transferred swords may be in the loot screen or another party; see the combat ledger below.");
+            }
+            long firstObserved = (long)Count(party.ItemRoster, _firstSword) + firstHeld;
+            long secondObserved = (long)Count(party.ItemRoster, _secondSword) + secondHeld;
             text.AppendLine($"Sword 1: inventory+reserved={firstObserved}; setup baseline={_firstBaseline}");
             text.AppendLine($"Sword 2: inventory+reserved={secondObserved}; setup baseline={_secondBaseline}");
             text.AppendLine("Baselines are snapshots, not a proof of duplication: buying/selling also changes them.");
@@ -259,7 +273,7 @@ namespace WarAndEconomy.Equipment {
         }
 
         /// <summary>Checks debug mode and requires an idle campaign map to avoid temporary screen inventories.</summary>
-        private bool CanMutate(out MobileParty? party, out string error) {
+        internal bool CanMutate(out MobileParty? party, out string error) {
             party = MobileParty.MainParty;
             error = "";
             Game? game = Game.Current;
@@ -311,13 +325,23 @@ namespace WarAndEconomy.Equipment {
         }
 
         /// <summary>Counts an exact item/modifier pair without resolving another base-item stack.</summary>
-        private static int Count(ItemRoster inventory, EquipmentElement sword) {
+        internal static int Count(ItemRoster inventory, EquipmentElement sword) {
             foreach (ItemRosterElement entry in inventory) {
                 if (entry.EquipmentElement.IsEqualTo(sword)) {
                     return entry.Amount;
                 }
             }
             return 0;
+        }
+
+        /// <summary>Exposes only a valid live reservation to the opt-in combat adapter.</summary>
+        internal bool TryGetReservation(out PartyBase? owner, out CharacterObject? troop,
+            out EquipmentElement first, out EquipmentElement second) {
+            owner = _owner;
+            troop = _troop;
+            first = _firstSword;
+            second = _secondSword;
+            return _phase == Reserved && _schema == CurrentSchema && ReferencesAreValid();
         }
 
         /// <summary>Reads stable item and modifier IDs, keeping missing items visibly invalid.</summary>
@@ -328,7 +352,7 @@ namespace WarAndEconomy.Equipment {
         }
 
         /// <summary>Restricts preparation to ordinary pickable one-handed swords.</summary>
-        private static bool IsEligible(EquipmentElement element) {
+        internal static bool IsEligible(EquipmentElement element) {
             ItemObject? item = element.Item;
             if (item == null || (item.ItemFlags & ItemFlags.CannotBePickedUp) != 0) {
                 return false;

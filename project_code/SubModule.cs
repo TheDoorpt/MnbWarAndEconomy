@@ -15,6 +15,7 @@ namespace WarAndEconomy {
             base.OnGameStart(game, gameStarter);
             if (game.GameType is Campaign && gameStarter is CampaignGameStarter campaignStarter) {
                 campaignStarter.AddBehavior(new EquipmentPrototypeCampaignBehavior());
+                campaignStarter.AddBehavior(new EquipmentBattleCampaignBehavior());
             }
         }
 
