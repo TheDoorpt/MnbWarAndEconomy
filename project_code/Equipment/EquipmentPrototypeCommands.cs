@@ -19,7 +19,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.cleanup_equipment (returns only the reserved pair once; requires debug mode)\n"
                 + "wae.equipment_combat on (requires debug and an active reservation; cleanup is blocked afterwards)\n"
                 + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
-                + "wae.equipment_settings (read-only MCM availability, stored/effective share, range 10..100%)\n"
+                + "wae.equipment_settings (read-only MCM availability; loot share is now survivors-based)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
                 + "Example syntax: wae.setup_equipment troop_id sword_a none sword_b modifier_id\n"
                 + "Replace example IDs with actual values from wae.equipment_inventory. No troops or items are created.";
