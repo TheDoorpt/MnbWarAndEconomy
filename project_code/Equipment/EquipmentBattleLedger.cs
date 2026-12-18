@@ -104,6 +104,7 @@ namespace WarAndEconomy.Equipment {
             }
             KilledMask = 0;
             WoundedMask = 0;
+            _playerLootMask = -1;
             Settled = false;
             return true;
         }

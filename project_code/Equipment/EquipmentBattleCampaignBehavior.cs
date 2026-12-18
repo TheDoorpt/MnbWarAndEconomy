@@ -360,9 +360,15 @@ namespace WarAndEconomy.Equipment {
             // The whole dead pool spans both sides; the player's share applies only to their own swords
             // because enemy template loot stays with the shared battle rewards, not this prototype.
             bool playerWon = winner.Party == _owner;
-            IReadOnlyList<int> selected = playerWon
-                ? SelectPlayerLoot(first, second)
-                : Enumerable.Range(0, 2).Where(slot => _ledger.State(slot) == EquipmentSoldierState.Killed).ToArray();
+            IReadOnlyList<int> selected;
+            if (playerWon) {
+                if (!TrySelectPlayerLoot(first, second, out selected)) {
+                    return;
+                }
+            }
+            else {
+                selected = Enumerable.Range(0, 2).Where(slot => _ledger.State(slot) == EquipmentSoldierState.Killed).ToArray();
+            }
             for (int slot = 0; slot < 2; slot++) {
                 if (_ledger.State(slot) != EquipmentSoldierState.Killed) {
                     continue;
@@ -401,9 +407,15 @@ namespace WarAndEconomy.Equipment {
         /// A resolved battle reloads the committed subset instead of re-drawing, so a changed MCM
         /// setting cannot re-roll an already settled loot result.
         /// </remarks>
-        private IReadOnlyList<int> SelectPlayerLoot(EquipmentElement first, EquipmentElement second) {
+        /// <param name="first">The first soldier's reserved sword.</param>
+        /// <param name="second">The second soldier's reserved sword.</param>
+        /// <param name="selected">The chosen original soldier slots, or an empty result on failure.</param>
+        /// <returns>False on a calculation failure, preventing any delivery or discard.</returns>
+        private bool TrySelectPlayerLoot(EquipmentElement first, EquipmentElement second, out IReadOnlyList<int> selected) {
+            selected = Array.Empty<int>();
             if (_ledger.PlayerLootResolved) {
-                return _ledger.PlayerLoot;
+                selected = _ledger.PlayerLoot;
+                return true;
             }
             var pool = new List<LootCandidate>();
             for (int slot = 0; slot < 2; slot++) {
@@ -412,7 +424,7 @@ namespace WarAndEconomy.Equipment {
                 }
             }
             if (pool.Count == 0) {
-                return Array.Empty<int>();
+                return true;
             }
             int share = EquipmentSettingsAccess.ReadSharePercent();
             Func<int, int> draw = bound => MBRandom.RandomInt(bound);
@@ -422,11 +434,12 @@ namespace WarAndEconomy.Equipment {
             }
             catch (Exception exception) {
                 Fault("Loot selection failed: " + exception.Message);
-                return Array.Empty<int>();
+                return false;
             }
             Trace($"Loot share={share}%; pool values=[{string.Join(", ", pool.Select(c => c.Value.ToString()))}]; "
                 + $"target={selection.TargetValue}; delivered=[{string.Join(", ", selection.Selected)}]; sum={selection.SumValue}.");
-            return selection.Selected;
+            selected = selection.Selected;
+            return true;
         }
 
         /// <summary>Reads the base item value of a reserved sword; quality modifiers do not change it.</summary>

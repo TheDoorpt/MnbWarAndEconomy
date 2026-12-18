@@ -20,7 +20,7 @@ namespace WarAndEconomy.Equipment {
         public override string FolderName => "WarAndEconomy";
 
         /// <summary>Share of the dead soldiers' loot pool value delivered to the winning player party.</summary>
-        [SettingPropertyInteger("Battle loot share", 0, 100, "0%", Order = 0,
+        [SettingPropertyInteger("Battle loot share", EquipmentSettingsAccess.MinimumSharePercent, 100, "0%", Order = 0,
             HintText = "Share of the dead soldiers' loot pool value the winning player party receives. "
                 + "Items are indivisible; the delivered sum is the nearest achievable amount. "
                 + "100% delivers the whole pool. AI winners still receive everything (vanilla rule).")]

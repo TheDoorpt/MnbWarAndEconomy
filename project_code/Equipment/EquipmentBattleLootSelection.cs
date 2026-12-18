@@ -13,29 +13,30 @@ namespace WarAndEconomy.Equipment {
 
     /// <summary>Plans the single per-battle loot result for the player's cost-share rule.</summary>
     /// <remarks>
-    /// Pure calculation without randomness or inventory access so the same code serves
-    /// settlement, diagnostics, and tests. All arithmetic uses integers to avoid float drift.
+    /// Calculation without campaign or inventory access; randomness is supplied by the caller.
+    /// Integer arithmetic keeps the target exact, and weighted order breaks equal-distance ties.
     /// </remarks>
     internal static class EquipmentBattleLootSelection {
         /// <summary>
         /// Selects the loot subset whose total value is closest to the configured share of the pool.
         /// </summary>
         /// <param name="pool">Indivisible candidates with non-negative base-item values.</param>
-        /// <param name="sharePercent">Configured share in whole percent, expected within 0..100.</param>
+        /// <param name="sharePercent">Configured share in whole percent, expected within 10..100.</param>
         /// <param name="draw">
         /// Draws an integer in [0, bound); used for a weighted Fisher-Yates permutation so the
         /// random outcome stays reproducible and save-independent.
         /// </param>
         /// <exception cref="InvalidOperationException">
-        /// Thrown when the pool is empty, a candidate is negative, or the share is out of range.
+        /// Thrown when the pool is empty or too large for bitmasks, a candidate is negative,
+        /// the share is out of range, or the supplied random draw is invalid.
         /// </exception>
         /// <returns>The deterministic selection closest to the target value.</returns>
         internal static LootSelection Select(IReadOnlyList<LootCandidate> pool, int sharePercent, Func<int, int> draw) {
-            if (pool.Count == 0) {
-                throw new InvalidOperationException("The loot pool is empty.");
+            if (pool.Count == 0 || pool.Count >= 31) {
+                throw new InvalidOperationException("The loot pool must contain between 1 and 30 candidates.");
             }
-            if (sharePercent < 0 || sharePercent > 100) {
-                throw new InvalidOperationException("The loot share must be within 0..100 percent.");
+            if (sharePercent < EquipmentSettingsAccess.MinimumSharePercent || sharePercent > 100) {
+                throw new InvalidOperationException("The loot share must be within 10..100 percent.");
             }
             if (pool.Any(candidate => candidate.Value < 0)) {
                 throw new InvalidOperationException("Loot candidates require non-negative values.");
@@ -47,22 +48,11 @@ namespace WarAndEconomy.Equipment {
                 return new LootSelection(pool.Select(candidate => candidate.Index).ToArray(), totalValue, totalValue);
             }
 
-            int targetValue = (totalValue * sharePercent + 50) / 100;
+            int targetValue = (int)(((long)totalValue * sharePercent + 50) / 100);
             int[] indices = WeightedRandomOrder(pool, draw);
 
-            // Greedy accumulation in random order approximates a random subset near the target.
-            var greedy = new List<int>();
-            int greedySum = 0;
-            foreach (int index in indices) {
-                greedy.Add(index);
-                greedySum += pool[index].Value;
-                if (greedySum >= targetValue) {
-                    break;
-                }
-            }
-
-            // Exact nearest-sum subset search keeps the agreed "closest amount" rule.
-            // With one candidate a below-target share still delivers it, so the winner is not left empty-handed.
+            // Enumerate the weighted order, not the original order, so equally close subsets vary.
+            // The caller supplies at most two prototype swords; this is not a campaign-wide loot solver.
             int bestSum = 0;
             List<int>? best = null;
             int bestDistance = int.MaxValue;
@@ -70,7 +60,7 @@ namespace WarAndEconomy.Equipment {
                 int sum = 0;
                 for (int bit = 0; bit < pool.Count; bit++) {
                     if ((mask & (1 << bit)) != 0) {
-                        sum += pool[bit].Value;
+                        sum += pool[indices[bit]].Value;
                     }
                 }
                 int distance = Math.Abs(sum - targetValue);
@@ -78,14 +68,14 @@ namespace WarAndEconomy.Equipment {
                 if (best == null || distance < bestDistance || forced) {
                     bestDistance = distance;
                     bestSum = sum;
-                    best = BitIndices(mask, pool.Count);
+                    best = SelectedIds(mask, indices, pool);
                 }
             }
 
             if (best != null) {
                 return new LootSelection(best, targetValue, bestSum);
             }
-            return new LootSelection(greedy, targetValue, greedySum);
+            throw new InvalidOperationException("No loot subset could be selected.");
         }
 
         /// <summary>
@@ -108,6 +98,9 @@ namespace WarAndEconomy.Equipment {
                     break;
                 }
                 int pick = draw(totalWeight);
+                if (pick < 0 || pick >= totalWeight) {
+                    throw new InvalidOperationException("The random draw must be within [0, bound).");
+                }
                 int chosen = position;
                 int accumulated = 0;
                 for (int cursor = position; cursor < remaining.Length; cursor++) {
@@ -123,12 +116,16 @@ namespace WarAndEconomy.Equipment {
             return order.ToArray();
         }
 
-        /// <summary>Expands a bitmask into ascending pool indices.</summary>
-        private static List<int> BitIndices(int mask, int count) {
-            var indices = new List<int>(count);
-            for (int bit = 0; bit < count; bit++) {
+        /// <summary>Maps a weighted-order bitmask back to the original soldier identifiers.</summary>
+        /// <param name="mask">The chosen subset in weighted order.</param>
+        /// <param name="order">Positions of candidates in the weighted permutation.</param>
+        /// <param name="pool">Candidates retaining their original soldier identifiers.</param>
+        /// <returns>The selected original identifiers, not temporary pool positions.</returns>
+        private static List<int> SelectedIds(int mask, IReadOnlyList<int> order, IReadOnlyList<LootCandidate> pool) {
+            var indices = new List<int>(order.Count);
+            for (int bit = 0; bit < order.Count; bit++) {
                 if ((mask & (1 << bit)) != 0) {
-                    indices.Add(bit);
+                    indices.Add(pool[order[bit]].Index);
                 }
             }
             return indices;

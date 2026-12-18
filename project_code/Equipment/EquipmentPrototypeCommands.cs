@@ -19,6 +19,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.cleanup_equipment (returns only the reserved pair once; requires debug mode)\n"
                 + "wae.equipment_combat on (requires debug and an active reservation; cleanup is blocked afterwards)\n"
                 + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
+                + "wae.equipment_settings (read-only MCM availability, stored/effective share, range 10..100%)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
                 + "Example syntax: wae.setup_equipment troop_id sword_a none sword_b modifier_id\n"
                 + "Replace example IDs with actual values from wae.equipment_inventory. No troops or items are created.";
@@ -83,6 +84,13 @@ namespace WarAndEconomy.Equipment {
             return behavior != null ? behavior.Enable() : "No active combat prototype behavior.";
         }
 
+        /// <summary>Reports the live MCM provider and effective share without enabling combat or debug mode.</summary>
+        /// <param name="arguments">An empty list; this diagnostic accepts no arguments.</param>
+        /// <returns>The provider status and effective share, or command usage.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("equipment_settings", "wae")]
+        public static string Settings(List<string> arguments) =>
+            arguments.Count == 0 ? EquipmentSettingsAccess.Describe() : "Usage: wae.equipment_settings";
+
         /// <summary>Exports existing diagnostics without changing campaign state or overwriting prior reports.</summary>
         [CommandLineFunctionality.CommandLineArgumentFunction("equipment_report", "wae")]
         public static string Report(List<string> arguments) {
@@ -102,6 +110,7 @@ namespace WarAndEconomy.Equipment {
                 using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false));
                 writer.WriteLine(Check(new List<string>()));
+                writer.WriteLine(EquipmentSettingsAccess.Describe());
                 writer.WriteLine(behavior.DescribeInventory());
                 return "Equipment diagnostics written to: " + path;
             }
