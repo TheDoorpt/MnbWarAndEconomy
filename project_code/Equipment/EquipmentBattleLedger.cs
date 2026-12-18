@@ -5,7 +5,7 @@ using System.Linq;
 namespace WarAndEconomy.Equipment {
     /// <summary>Describes ownership of a tracked sword independently of scene agents.</summary>
     /// <remarks>
-    /// Discarded is the terminal state of the share remainder: it never returns to any inventory.
+    /// Discarded is the terminal state of the loot remainder: it never returns to any inventory.
     /// Its position keeps the previously saved numeric values of Healthy..Uncertain unchanged.
     /// </remarks>
     internal enum EquipmentSoldierState {
@@ -18,25 +18,28 @@ namespace WarAndEconomy.Equipment {
     }
 
     /// <summary>Contains primitive values synchronized by the battle campaign behavior.</summary>
+    /// <remarks>
+    /// LootShareMask contains only the two persistent personal-sword slots, never shared-pool indices.
+    /// </remarks>
     internal readonly record struct EquipmentBattleSnapshot(
         int FirstState, int SecondState, int FirstSeed, int SecondSeed,
-        int KilledMask, int WoundedMask, bool Settled, int PlayerLootMask);
+        int KilledMask, int WoundedMask, bool Settled, int LootShareMask);
 
     /// <summary>Tracks two persistent soldiers, battle descriptors, casualties, and one-time loot delivery.</summary>
     internal sealed class EquipmentBattleLedger {
         private readonly EquipmentSoldierState[] _states = new EquipmentSoldierState[2];
         private readonly int[] _seeds = new int[2];
         private readonly int[] _spawns = new int[2];
-        private int _playerLootMask = -1;
+        private int _lootShareMask = -1;
         internal int KilledMask { get; private set; }
         internal int WoundedMask { get; private set; }
         internal bool Settled { get; private set; } = true;
         /// <summary>Whether a committed decision already exists for this settled battle.</summary>
-        internal bool PlayerLootResolved => _playerLootMask >= 0;
+        internal bool LootResolved => _lootShareMask >= 0;
 
-        /// <summary>Indices of own swords the settled player's share already committed to deliver.</summary>
-        internal IReadOnlyList<int> PlayerLoot =>
-            _playerLootMask >= 0 ? DecodeMask(_playerLootMask, 2) : Array.Empty<int>();
+        /// <summary>Personal-sword slots committed to delivery; unrelated shared-pool indices never enter this mask.</summary>
+        internal IReadOnlyList<int> LootShare =>
+            _lootShareMask >= 0 ? DecodeMask(_lootShareMask, 2) : Array.Empty<int>();
         internal int LivingCount => _states.Count(IsLiving);
         internal int WoundedCount => _states.Count(state => state == EquipmentSoldierState.Wounded);
         internal int KilledCount => CountBits(KilledMask);
@@ -104,7 +107,7 @@ namespace WarAndEconomy.Equipment {
             }
             KilledMask = 0;
             WoundedMask = 0;
-            _playerLootMask = -1;
+            _lootShareMask = -1;
             Settled = false;
             return true;
         }
@@ -238,22 +241,52 @@ namespace WarAndEconomy.Equipment {
             return true;
         }
 
-        /// <summary>Commits the player's loot decision once for a settled battle so a later load
-        /// cannot re-draw the random subset from a changed MCM share. Only the two own swords form
-        /// the pool; enemy casualties never reach the player's inventory in this prototype.</summary>
-        internal void ResolvePlayerLoot(IReadOnlyList<int> selected) {
-            if (_playerLootMask < 0) {
-                _playerLootMask = EncodeMask(selected);
+        /// <summary>Checks that a whole-batch loot commitment names only distinct, confirmed dead personal slots.</summary>
+        internal bool CanCompleteLoot(IReadOnlyList<int> selected, out string error) {
+            error = "";
+            if (Settled || _states.Any(state => state == EquipmentSoldierState.Uncertain)
+                || selected.Distinct().Count() != selected.Count
+                || selected.Any(slot => slot < 0 || slot > 1 || _states[slot] != EquipmentSoldierState.Killed
+                    || (KilledMask & (1 << slot)) == 0)
+                || (LootResolved && EncodeMask(selected) != _lootShareMask)) {
+                error = "The personal loot result is invalid or already settled.";
+            }
+            return error.Length == 0;
+        }
+
+        /// <summary>Commits personal ownership after the entire inventory batch succeeds, without adding any items.</summary>
+        internal void CompleteLoot(IReadOnlyList<int> selected) {
+            if (!CanCompleteLoot(selected, out string error)) {
+                throw new InvalidOperationException(error);
+            }
+            ResolveLootShare(selected);
+            for (int slot = 0; slot < 2; slot++) {
+                if (_states[slot] == EquipmentSoldierState.Killed) {
+                    _states[slot] = selected.Contains(slot) ? EquipmentSoldierState.Transferred : EquipmentSoldierState.Discarded;
+                }
+            }
+            Settled = true;
+        }
+
+        /// <summary>Commits the greedy loot decision once for a settled battle so a later load
+        /// cannot re-draw the subset from a changed share. Only the two own swords form the
+        /// individual pool; reworked vanilla enemy loot stays in the shared battle rewards.</summary>
+        internal void ResolveLootShare(IReadOnlyList<int> selected) {
+            if (_lootShareMask < 0) {
+                if (selected.Any(slot => slot < 0 || slot > 1 || (KilledMask & (1 << slot)) == 0)) {
+                    throw new InvalidOperationException("Only confirmed dead personal-sword slots can be committed.");
+                }
+                _lootShareMask = EncodeMask(selected);
             }
         }
 
-        /// <summary>Whether a specific own sword belongs to the settled player's delivered loot.</summary>
-        internal bool IsPlayerLoot(int index) =>
-            _playerLootMask >= 0 && index >= 0 && index < 2 && (_playerLootMask & (1 << index)) != 0;
+        /// <summary>Whether a specific own sword belongs to the settled greedy share delivery.</summary>
+        internal bool IsLootShare(int index) =>
+            _lootShareMask >= 0 && index >= 0 && index < 2 && (_lootShareMask & (1 << index)) != 0;
 
         /// <summary>Captures primitive data without persisting native agent handles.</summary>
         internal EquipmentBattleSnapshot Snapshot() => new(
-            (int)_states[0], (int)_states[1], _seeds[0], _seeds[1], KilledMask, WoundedMask, Settled, _playerLootMask);
+            (int)_states[0], (int)_states[1], _seeds[0], _seeds[1], KilledMask, WoundedMask, Settled, _lootShareMask);
 
         /// <summary>Restores only a coherent snapshot; spawning during an interrupted battle is not resumed.</summary>
         internal bool Restore(EquipmentBattleSnapshot value) {
@@ -265,7 +298,7 @@ namespace WarAndEconomy.Equipment {
                 || value.KilledMask < 0 || value.KilledMask > 3
                 || value.WoundedMask < 0 || value.WoundedMask > 3
                 || (value.KilledMask & value.WoundedMask) != 0
-                || (value.PlayerLootMask != -1 && (value.PlayerLootMask < 0 || value.PlayerLootMask > 3 || !value.Settled))) {
+                || (value.LootShareMask != -1 && (value.LootShareMask < 0 || value.LootShareMask > 3 || !value.Settled))) {
                 return false;
             }
             for (int slot = 0; slot < 2; slot++) {
@@ -276,7 +309,7 @@ namespace WarAndEconomy.Equipment {
                         && states[slot] != (int)EquipmentSoldierState.Discarded)
                     || (wounded && states[slot] != (int)EquipmentSoldierState.Wounded)
                     || (states[slot] == (int)EquipmentSoldierState.Killed && (value.Settled || !killed))
-                    || (value.PlayerLootMask != -1 && (value.PlayerLootMask & (1 << slot)) != 0 && !killed)) {
+                    || (value.LootShareMask != -1 && (value.LootShareMask & (1 << slot)) != 0 && !killed)) {
                     return false;
                 }
             }
@@ -287,7 +320,7 @@ namespace WarAndEconomy.Equipment {
             KilledMask = value.KilledMask;
             WoundedMask = value.WoundedMask;
             Settled = value.Settled;
-            _playerLootMask = value.PlayerLootMask;
+            _lootShareMask = value.LootShareMask;
             Array.Clear(_spawns, 0, 2);
             return true;
         }
