@@ -15,10 +15,10 @@ using TaleWorlds.MountAndBlade;
 using GameEquipment = TaleWorlds.Core.Equipment;
 
 namespace WarAndEconomy.Equipment {
-    /// <summary>Connects the two reserved swords to opt-in field battles and exact casualty loot.</summary>
+    /// <summary>Connects the two reserved swords to opt-in field battles and a survivors-based loot share.</summary>
     /// <remarks>This disposable-save prototype does not support allied parties, retreats, captivity, or simulated battles.</remarks>
     public sealed class EquipmentBattleCampaignBehavior : CampaignBehaviorBase {
-        private int _schema = 1;
+        private int _schema = 2;
         private bool _enabled;
         private bool _committed;
         private PartyBase? _owner;
@@ -26,6 +26,8 @@ namespace WarAndEconomy.Equipment {
         private MapEvent? _battle;
         private string _fault = "";
         private readonly EquipmentBattleLedger _ledger = new();
+        private readonly EquipmentBattleLootPool _lootPool = new();
+        private bool _nativeLootReplaced;
         private readonly Agent?[] _agents = new Agent?[2];
         private readonly Queue<string> _trace = new();
         private Mission? _mission;
@@ -50,7 +52,7 @@ namespace WarAndEconomy.Equipment {
             int firstState = snapshot.FirstState, secondState = snapshot.SecondState;
             int firstSeed = snapshot.FirstSeed, secondSeed = snapshot.SecondSeed;
             int killed = snapshot.KilledMask, wounded = snapshot.WoundedMask;
-            int playerLoot = snapshot.PlayerLootMask;
+            int lootShare = snapshot.LootShareMask;
             bool settled = snapshot.Settled;
             int found = 0;
             Sync(dataStore, "schema", ref _schema, ref found);
@@ -66,23 +68,38 @@ namespace WarAndEconomy.Equipment {
             Sync(dataStore, "killed_mask", ref killed, ref found);
             Sync(dataStore, "wounded_mask", ref wounded, ref found);
             Sync(dataStore, "settled", ref settled, ref found);
-            Sync(dataStore, "player_loot_mask", ref playerLoot, ref found);
+            if (dataStore.SyncData("loot_share_mask", ref lootShare)
+                || (dataStore.IsLoading && _schema == 1 && dataStore.SyncData("player_loot_mask", ref lootShare))) {
+                found++;
+            }
+            if (!dataStore.IsLoading || _schema == 2) {
+                Sync(dataStore, "native_loot_replaced", ref _nativeLootReplaced, ref found);
+            }
+            else {
+                _nativeLootReplaced = false;
+            }
             Sync(dataStore, "fault", ref _fault, ref found);
             if (dataStore.IsLoading) {
                 _mission = null;
                 Array.Clear(_agents, 0, 2);
                 _trace.Clear();
-                if ((found != 0 && found != 15) || _schema != 1
-                    || !_ledger.Restore(new(firstState, secondState, firstSeed, secondSeed, killed, wounded, settled, playerLoot))
+                _lootPool.Clear();
+                int expectedKeys = _schema == 1 ? 15 : 16;
+                if ((found != 0 && found != expectedKeys) || (_schema != 1 && _schema != 2)
+                    || !_ledger.Restore(new(firstState, secondState, firstSeed, secondSeed, killed, wounded, settled, lootShare))
                     || _fault == null
                     || ((_enabled || _committed) && (_owner == null || _troop == null))
                     || (!_enabled && (_owner != null || _troop != null))
                     || (_committed && (_battle == null || !_enabled))
                     || (!_committed && (_battle != null
                         || _ledger.Snapshot() != new EquipmentBattleSnapshot(0, 0, 0, 0, 0, 0, true, -1)))
+                    || (_nativeLootReplaced && (!_committed || !settled))
                     || !settled) {
                     // A scene cannot be reconstructed from saved agent indices or descriptor values.
                     _fault = "Incomplete, unsupported, or interrupted combat data. Load the original test save.";
+                }
+                else {
+                    _schema = 2;
                 }
             }
         }
@@ -159,6 +176,8 @@ namespace WarAndEconomy.Equipment {
                 _battle = battle;
                 _committed = true;
                 _mission = null;
+                _lootPool.Clear();
+                _nativeLootReplaced = false;
                 Array.Clear(_agents, 0, 2);
                 Trace($"Bound battle descriptors: soldier 1={_ledger.Seed(0)}, soldier 2={_ledger.Seed(1)}.");
             }
@@ -252,6 +271,45 @@ namespace WarAndEconomy.Equipment {
             Trace($"Confirmed soldier {slot + 1}; agent={agent.Index}; descriptor={_ledger.Seed(slot)}.");
         }
 
+        /// <summary>Snapshots each side's actual chosen equipment after native spawn initialization succeeds.</summary>
+        internal void CaptureSpawn(Mission mission, AgentBuildData data, Agent? agent) {
+            MapEvent? battle = _battle;
+            if (!_enabled || !string.IsNullOrEmpty(_fault) || battle == null || _ledger.Settled
+                || data.AgentOrigin is not PartyGroupAgentOrigin origin) {
+                return;
+            }
+            PartyBase? party = origin.Party;
+            if (party == null || party.MapEvent != battle) {
+                return;
+            }
+            if (agent == null || (_mission != null && _mission != mission)) {
+                Fault("Missing spawned participant or repeated scene; actual loot equipment is unavailable.");
+                return;
+            }
+            BattleSideEnum side;
+            if (battle.AttackerSide.Parties.Any(entry => entry.Party == party)) {
+                side = BattleSideEnum.Attacker;
+            }
+            else if (battle.DefenderSide.Parties.Any(entry => entry.Party == party)) {
+                side = BattleSideEnum.Defender;
+            }
+            else {
+                return;
+            }
+            GameEquipment? equipment = agent.SpawnEquipment;
+            if (equipment == null) {
+                Fault("The spawned participant has no actual equipment snapshot.");
+                return;
+            }
+            try {
+                _lootPool.Capture(new LootBodyKey(side, origin.TroopDesc.UniqueSeed), equipment);
+                _mission = mission;
+            }
+            catch (Exception exception) {
+                Fault("Cannot capture actual loot equipment: " + exception.Message);
+            }
+        }
+
         /// <summary>Marks an engine exception as uncertain rather than claiming the partially built scene was rolled back.</summary>
         internal void SpawnFailed(int slot, Exception exception) {
             if (slot >= 0) {
@@ -312,7 +370,7 @@ namespace WarAndEconomy.Equipment {
             _committed && battle == _battle && defeated.Party == _owner && character == _troop
             && CasualtiesMatch(defeated);
 
-        /// <summary>Transfers killed soldiers' swords to the sole winning party before native capture removes rosters.</summary>
+        /// <summary>Transfers the shared dead pool to the winning party before native capture removes rosters.</summary>
         internal void SettleBattle(MapEvent battle) {
             if (!_enabled || !string.IsNullOrEmpty(_fault)) {
                 return;
@@ -357,110 +415,147 @@ namespace WarAndEconomy.Equipment {
                 Fault("The winning party's loot inventory is unavailable.");
                 return;
             }
-            // The whole dead pool spans both sides; the player's share applies only to their own swords
-            // because enemy template loot stays with the shared battle rewards, not this prototype.
             bool playerWon = winner.Party == _owner;
-            IReadOnlyList<int> selected;
-            if (playerWon) {
-                if (!TrySelectPlayerLoot(first, second, out selected)) {
-                    return;
-                }
-            }
-            else {
-                selected = Enumerable.Range(0, 2).Where(slot => _ledger.State(slot) == EquipmentSoldierState.Killed).ToArray();
-            }
-            for (int slot = 0; slot < 2; slot++) {
-                if (_ledger.State(slot) != EquipmentSoldierState.Killed) {
-                    continue;
-                }
-                if (!selected.Contains(slot)) {
-                    if (!_ledger.Discard(slot)) {
-                        Fault("The loot remainder could not be recorded as discarded.");
-                        return;
+
+            IReadOnlyList<LootPoolItem> pool;
+            LootSelection selection;
+            try {
+                // AI winners keep native casualty rewards; only the two reserved swords need a custom transfer.
+                pool = playerWon ? BuildSharedLoot(battle) : BuildPersonalLoot(first, second);
+                for (int slot = 0; slot < 2; slot++) {
+                    if (_ledger.State(slot) == EquipmentSoldierState.Killed) {
+                        LootPoolItem[] matches = pool.Where(item => item.SoldierSlot == slot).ToArray();
+                        if (matches.Length != 1 || !matches[0].Element.IsEqualTo(slot == 0 ? first : second)) {
+                            throw new InvalidOperationException("The actual dead participant's personal sword does not match its reservation.");
+                        }
                     }
-                    Trace($"Sword of soldier {slot + 1} left the pool without delivery (share remainder).");
-                    continue;
                 }
-                EquipmentElement sword = slot == 0 ? first : second;
-                if (!_ledger.Deliver(slot, () => EquipmentPrototypeCampaignBehavior.Count(recipient, sword),
-                    delta => recipient.AddToCounts(sword, delta), out string error)) {
-                    Fault(error);
-                    return;
-                }
-                Trace($"Sword of soldier {slot + 1} transferred once to winner={winner.Party.Id}.");
+                int share = playerWon ? ComputeSurvivorSharePercent(battle) : 100;
+                LootCandidate[] candidates = pool.Select((item, index) => new LootCandidate(index, GetValue(item.Element))).ToArray();
+                selection = EquipmentBattleLootSelection.Select(candidates, share);
+                Trace($"Survivor share={share}%; pool count={pool.Count}; target={selection.TargetValue}; "
+                    + $"delivered count={selection.Selected.Count}; sum={selection.SumValue}.");
             }
-            if (playerWon) {
-                _ledger.ResolvePlayerLoot(selected);
-            }
-            if (!_ledger.Settle()) {
-                Fault("Unfinished personal loot transfer.");
+            catch (Exception exception) {
+                Fault("Actual loot collection or selection failed before delivery: " + exception.Message);
                 return;
             }
-            Trace("Battle settled. " + DescribeSelection(playerWon, selected));
+
+            EquipmentTransferResult transfer = EquipmentBattleLootDelivery.Apply(_ledger, pool, selection.Selected,
+                element => EquipmentPrototypeCampaignBehavior.Count(recipient, element),
+                (element, delta) => recipient.AddToCounts(element, delta), out string error);
+            if (transfer != EquipmentTransferResult.Success) {
+                Fault(error);
+                return;
+            }
+            _nativeLootReplaced = playerWon;
+            foreach (int index in selection.Selected.Take(20)) {
+                EquipmentElement element = pool[index].Element;
+                ItemObject? item = element.Item;
+                ItemModifier? modifier = element.ItemModifier;
+                if (item != null) {
+                    Trace($"Delivered pool index={index}; item={item.StringId}; "
+                        + $"modifier={(modifier != null ? modifier.StringId : "none")}; personal slot={pool[index].SoldierSlot}.");
+                }
+            }
+            if (selection.Selected.Count > 20) {
+                Trace("Only the first 20 delivered instances are listed; the full batch was verified.");
+            }
+            Trace($"Battle settled; winner={winner.Party.Id}; native casualty loot replaced={_nativeLootReplaced}; "
+                + $"personal sword slots=[{string.Join(", ", _ledger.LootShare)}].");
+        }
+
+        /// <summary>Builds only the persistent personal swords for an AI winner, preserving native rewards for other casualties.</summary>
+        private IReadOnlyList<LootPoolItem> BuildPersonalLoot(EquipmentElement first, EquipmentElement second) {
+            var pool = new List<LootPoolItem>();
+            for (int slot = 0; slot < 2; slot++) {
+                if (_ledger.State(slot) == EquipmentSoldierState.Killed) {
+                    pool.Add(new LootPoolItem(slot == 0 ? first : second, slot));
+                }
+            }
+            return pool;
+        }
+
+        /// <summary>Matches every grouped death to a unique descriptor and its previously captured actual equipment.</summary>
+        private IReadOnlyList<LootPoolItem> BuildSharedLoot(MapEvent battle) {
+            var bodies = new List<LootBody>();
+            foreach (MapEventSide side in new[] { battle.AttackerSide, battle.DefenderSide }) {
+                BattleSideEnum sideId = side == battle.AttackerSide ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+                foreach (MapEventParty party in side.Parties) {
+                    var dead = party.Troops.Where(entry => entry.IsKilled).ToArray();
+                    if (dead.Length != party.DiedInBattle.TotalManCount) {
+                        throw new InvalidOperationException("Grouped deaths no longer match the individual battle roster.");
+                    }
+                    foreach (var group in dead.GroupBy(entry => entry.Troop)) {
+                        CharacterObject? troop = group.Key;
+                        if (troop == null || GetCount(party.DiedInBattle, troop) != group.Count()) {
+                            throw new InvalidOperationException("A dead troop group no longer matches the individual battle roster.");
+                        }
+                    }
+                    foreach (var body in dead) {
+                        int seed = body.Descriptor.UniqueSeed;
+                        int slot = party.Party == _owner && body.Troop == _troop ? _ledger.Find(seed) : -1;
+                        bodies.Add(new LootBody(new LootBodyKey(sideId, seed), slot));
+                    }
+                }
+            }
+            return _lootPool.Build(bodies);
         }
 
         /// <summary>
-        /// Computes the once-per-battle player share: a value-weighted random subset of the dead
-        /// own swords whose total is closest to the configured share of the pool.
+        /// Computes the player's loot share as the reciprocal of the number of living fighters
+        /// on the winning side after the battle, as a whole percent clamped to 1..100.
         /// </summary>
         /// <remarks>
-        /// A resolved battle reloads the committed subset instead of re-drawing, so a changed MCM
-        /// setting cannot re-roll an already settled loot result.
+        /// The share is 1/N where N is the count of living and wounded fighters of the winning
+        /// side after the battle, including the hero, companions, and recruited soldiers. The
+        /// hero never dies (only wounded), so a side that loses every tracked soldier still
+        /// yields 100% when only the hero remains. Dead troops are already removed from
+        /// <c>MemberRoster</c> at settlement time, so N is read from the post-battle roster.
         /// </remarks>
-        /// <param name="first">The first soldier's reserved sword.</param>
-        /// <param name="second">The second soldier's reserved sword.</param>
-        /// <param name="selected">The chosen original soldier slots, or an empty result on failure.</param>
-        /// <returns>False on a calculation failure, preventing any delivery or discard.</returns>
-        private bool TrySelectPlayerLoot(EquipmentElement first, EquipmentElement second, out IReadOnlyList<int> selected) {
-            selected = Array.Empty<int>();
-            if (_ledger.PlayerLootResolved) {
-                selected = _ledger.PlayerLoot;
-                return true;
+        /// <param name="battle">The settled battle.</param>
+        /// <returns>A whole percent in 1..100; never zero, so a lone cheap sword is still delivered.</returns>
+        private static int ComputeSurvivorSharePercent(MapEvent battle) {
+            BattleSideEnum winning = battle.WinningSide;
+            long living = 0;
+            foreach (MapEventParty party in battle.GetMapEventSide(winning).Parties) {
+                living += party.Party.MemberRoster.TotalManCount;
             }
-            var pool = new List<LootCandidate>();
-            for (int slot = 0; slot < 2; slot++) {
-                if (_ledger.State(slot) == EquipmentSoldierState.Killed) {
-                    pool.Add(new LootCandidate(slot, GetValue(slot == 0 ? first : second)));
-                }
-            }
-            if (pool.Count == 0) {
-                return true;
-            }
-            int share = EquipmentSettingsAccess.ReadSharePercent();
-            Func<int, int> draw = bound => MBRandom.RandomInt(bound);
-            LootSelection selection;
-            try {
-                selection = EquipmentBattleLootSelection.Select(pool, share, draw);
-            }
-            catch (Exception exception) {
-                Fault("Loot selection failed: " + exception.Message);
-                return false;
-            }
-            Trace($"Loot share={share}%; pool values=[{string.Join(", ", pool.Select(c => c.Value.ToString()))}]; "
-                + $"target={selection.TargetValue}; delivered=[{string.Join(", ", selection.Selected)}]; sum={selection.SumValue}.");
-            selected = selection.Selected;
-            return true;
+            return EquipmentBattleLootSelection.SurvivorSharePercent(living);
         }
 
-        /// <summary>Reads the base item value of a reserved sword; quality modifiers do not change it.</summary>
-        private static int GetValue(EquipmentElement sword) {
-            ItemObject? item = sword.Item;
+        /// <summary>Reads the base item value of a captured instance; quality modifiers do not change it.</summary>
+        private static int GetValue(EquipmentElement element) {
+            ItemObject? item = element.Item;
             return item != null ? item.Value : 0;
         }
 
-        /// <summary>Formats the committed loot selection for the bounded diagnostic trace.</summary>
-        private static string DescribeSelection(bool playerWon, IReadOnlyList<int> selected) {
-            string what = selected.Count == 0
-                ? "no personal sword delivered"
-                : $"personal sword slots [{string.Join(", ", selected)}] delivered";
-            return playerWon
-                ? $"Player won; {what}."
-                : $"AI won; vanilla rule delivered every killed sword ({what}).";
-        }
+        /// <summary>
+        /// Determines whether native template loot generation should be suppressed for this battle.
+        /// </summary>
+        /// <remarks>
+        /// The mod collects all equipment from dead soldiers into a shared pool and delivers it
+        /// through SettleBattle. Native LootDefeatedPartyCasualties would generate additional
+        /// random template loot from the same corpses, causing double delivery. This method
+        /// returns true when the mod has committed to the shared pool for this battle.
+        /// </remarks>
+        /// <param name="battle">The battle whose native loot generation is being considered.</param>
+        /// <returns>True when the mod should suppress native template loot for this battle.</returns>
+        internal bool ShouldSuppressNativeLoot(MapEvent battle) =>
+            _committed && battle == _battle && _nativeLootReplaced && _ledger.Settled;
 
-        /// <summary>Excludes tracked bodies only from copied wreckage loot sources, never from actual casualty rosters.</summary>
+        /// <summary>Excludes accounted bodies from copied wreckage sources, never from the battle's actual casualty rosters.</summary>
         internal void FilterWreckage(BattleWreckage wreckage, MapEvent battle) {
             if (!_committed || battle != _battle || _troop == null) {
+                return;
+            }
+            if (_nativeLootReplaced) {
+                if (!ExcludeWreckageRoster(wreckage.AttackerDiedInBattle)
+                    || !ExcludeWreckageRoster(wreckage.DefenderDiedInBattle)
+                    || !ExcludeWreckageRoster(wreckage.AttackerWoundedInBattle)
+                    || !ExcludeWreckageRoster(wreckage.DefenderWoundedInBattle)) {
+                    Fault("Cannot exclude the replaced shared loot from wreckage copies.");
+                }
                 return;
             }
             MapEventParty? own = battle.GetMapEventSide(battle.PlayerSide).Parties.FirstOrDefault(entry => entry.Party == _owner);
@@ -478,6 +573,22 @@ namespace WarAndEconomy.Equipment {
             Trace("Tracked killed and wounded bodies excluded from copied wreckage loot sources.");
         }
 
+        /// <summary>Removes all shared-pool and wounded bodies from one private wreckage copy.</summary>
+        /// <remarks>Wounded equipment remains with its owner; discarded dead equipment cannot be recovered later.</remarks>
+        private static bool ExcludeWreckageRoster(TroopRoster? copy) {
+            if (copy == null) {
+                return false;
+            }
+            for (int index = copy.Count - 1; index >= 0; index--) {
+                TroopRosterElement entry = copy.GetElementCopyAtIndex(index);
+                CharacterObject? troop = entry.Character;
+                if (troop == null || !RemoveCopiedCasualties(copy, troop, entry.Number)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         /// <summary>Reports persistent states, current bindings, and the bounded runtime diagnostic trace.</summary>
         internal string Describe() {
             var text = new StringBuilder($"combat_enabled={_enabled}; committed={_committed}; settled={_ledger.Settled}\n");
@@ -489,7 +600,8 @@ namespace WarAndEconomy.Equipment {
                 text.AppendLine($"soldier {slot + 1}: state={_ledger.State(slot)}; descriptor={_ledger.Seed(slot)}; agent={(agent != null ? agent.Index.ToString() : "none")}");
             }
             text.AppendLine($"tracked deaths={_ledger.KilledCount}; tracked wounds={_ledger.WoundedInBattleCount}");
-            text.AppendLine($"player loot mask={_ledger.Snapshot().PlayerLootMask}; resolved={_ledger.PlayerLootResolved}");
+            text.AppendLine($"loot share mask={_ledger.Snapshot().LootShareMask}; resolved={_ledger.LootResolved}");
+            text.AppendLine($"native casualty loot replaced={_nativeLootReplaced}");
             PartyBase? owner = _owner;
             CharacterObject? troop = _troop;
             if (owner != null && troop != null) {
@@ -529,6 +641,7 @@ namespace WarAndEconomy.Equipment {
             }
             Array.Clear(_agents, 0, 2);
             _mission = null;
+            _lootPool.Clear();
         }
 
         /// <summary>Checks the intentionally narrow field-battle and sole-recipient scope.</summary>

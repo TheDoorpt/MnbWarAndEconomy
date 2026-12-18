@@ -52,10 +52,12 @@ namespace WarAndEconomy.Equipment {
         }
 
         /// <summary>Commits only actual agents with the exact selected sword.</summary>
-        private static void Postfix(Agent? __result, EquipmentBattlePatchState? __state) {
+        private static void Postfix(Mission __instance, AgentBuildData agentBuildData,
+            Agent? __result, EquipmentBattlePatchState? __state) {
             EquipmentBattleCampaignBehavior? behavior = EquipmentBattleCampaignBehavior.Current();
             if (behavior != null && __state != null) {
                 behavior.AfterSpawn(__state.Slot, __result);
+                behavior.CaptureSpawn(__instance, agentBuildData, __result);
             }
         }
 
@@ -150,6 +152,22 @@ namespace WarAndEconomy.Equipment {
         private static bool Prefix(MapEvent __instance, CharacterObject casualtyCharacter, MapEventParty defeatedParty) {
             EquipmentBattleCampaignBehavior? behavior = EquipmentBattleCampaignBehavior.Current();
             return behavior == null || !behavior.SuppressTemplateLoot(__instance, defeatedParty, casualtyCharacter);
+        }
+    }
+
+    /// <summary>Stops native template loot generation for the shared dead pool battle.</summary>
+    /// <remarks>
+    /// The mod collects all equipment from dead soldiers into a shared pool and delivers it
+    /// through SettleBattle. Native LootDefeatedPartyCasualties would generate additional
+    /// random template loot from the same corpses, causing double delivery. This patch
+    /// suppresses the native method entirely for the committed battle.
+    /// </remarks>
+    [HarmonyPatch(typeof(MapEvent), "LootDefeatedPartyCasualties")]
+    internal static class EquipmentBattleNativeLootPatch {
+        /// <summary>Skips native template loot generation for the mod's shared pool battle.</summary>
+        private static bool Prefix(MapEvent __instance) {
+            EquipmentBattleCampaignBehavior? behavior = EquipmentBattleCampaignBehavior.Current();
+            return behavior == null || !behavior.ShouldSuppressNativeLoot(__instance);
         }
     }
 

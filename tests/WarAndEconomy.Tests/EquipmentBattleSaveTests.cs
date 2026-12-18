@@ -14,7 +14,7 @@ namespace WarAndEconomy.Tests {
             Dictionary<string, object?> saved = Save(new EquipmentBattleCampaignBehavior());
             var loaded = new EquipmentBattleCampaignBehavior();
             loaded.SyncData(new MemoryStore(saved, false));
-            Assert.Equal(15, saved.Count);
+            Assert.Equal(16, saved.Count);
             Assert.Equal(saved, Save(loaded));
             Assert.False(loaded.HasCommitment);
             Assert.DoesNotContain("agent", saved.Keys);
@@ -45,7 +45,8 @@ namespace WarAndEconomy.Tests {
         [InlineData("killed_mask")]
         [InlineData("wounded_mask")]
         [InlineData("settled")]
-        [InlineData("player_loot_mask")]
+        [InlineData("loot_share_mask")]
+        [InlineData("native_loot_replaced")]
         [InlineData("fault")]
         public void SyncData_MissingKey_RequiresRecovery(string key) {
             Dictionary<string, object?> saved = Save(new EquipmentBattleCampaignBehavior());
@@ -81,7 +82,7 @@ namespace WarAndEconomy.Tests {
 
         /// <summary>Rejects unknown schemas and leftover individual state in an uncommitted record.</summary>
         [Theory]
-        [InlineData("schema", 2)]
+        [InlineData("schema", 3)]
         [InlineData("first_state", 1)]
         [InlineData("first_seed", 10)]
         [InlineData("killed_mask", 1)]
@@ -91,6 +92,51 @@ namespace WarAndEconomy.Tests {
             var loaded = new EquipmentBattleCampaignBehavior();
             loaded.SyncData(new MemoryStore(saved, false));
             Assert.NotEqual("", Save(loaded)["fault"]);
+        }
+
+        /// <summary>Both previous mask names migrate without blocking an untouched preparation-only save.</summary>
+        [Theory]
+        [InlineData("player_loot_mask")]
+        [InlineData("loot_share_mask")]
+        public void SyncData_SchemaOne_MigratesPersonalMask(string maskKey) {
+            Dictionary<string, object?> saved = Save(new EquipmentBattleCampaignBehavior());
+            saved["schema"] = 1;
+            saved.Remove("native_loot_replaced");
+            object? mask = saved["loot_share_mask"];
+            saved.Remove("loot_share_mask");
+            saved[maskKey] = mask;
+            var loaded = new EquipmentBattleCampaignBehavior();
+            loaded.SyncData(new MemoryStore(saved, false));
+            Assert.False(loaded.HasFault);
+            Assert.False(loaded.HasCommitment);
+            Dictionary<string, object?> migrated = Save(loaded);
+            Assert.Equal(2, migrated["schema"]);
+            Assert.Equal(-1, migrated["loot_share_mask"]);
+            Assert.Equal(false, migrated["native_loot_replaced"]);
+            Assert.Equal(16, migrated.Count);
+            Assert.DoesNotContain("player_loot_mask", migrated.Keys);
+        }
+
+        /// <summary>A replacement flag without a real committed battle cannot suppress unrelated loot.</summary>
+        [Fact]
+        public void SyncData_ReplacementWithoutCommittedBattle_Rejects() {
+            Dictionary<string, object?> saved = Save(new EquipmentBattleCampaignBehavior());
+            saved["native_loot_replaced"] = true;
+            var loaded = new EquipmentBattleCampaignBehavior();
+            loaded.SyncData(new MemoryStore(saved, false));
+            Assert.True(loaded.HasFault);
+        }
+
+        /// <summary>Migration does not invent a missing mask in a partially written old record.</summary>
+        [Fact]
+        public void SyncData_SchemaOneWithoutEitherMask_Rejects() {
+            Dictionary<string, object?> saved = Save(new EquipmentBattleCampaignBehavior());
+            saved["schema"] = 1;
+            saved.Remove("native_loot_replaced");
+            saved.Remove("loot_share_mask");
+            var loaded = new EquipmentBattleCampaignBehavior();
+            loaded.SyncData(new MemoryStore(saved, false));
+            Assert.True(loaded.HasFault);
         }
 
         /// <summary>Captures exactly the keys used by the production battle behavior.</summary>
