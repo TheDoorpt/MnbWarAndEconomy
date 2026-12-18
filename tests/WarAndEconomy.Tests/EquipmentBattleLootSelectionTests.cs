@@ -5,81 +5,73 @@ using WarAndEconomy.Equipment;
 using Xunit;
 
 namespace WarAndEconomy.Tests {
-    /// <summary>Checks the pure cost-share loot selection without a campaign, scene, or inventory.</summary>
+    /// <summary>Checks the pure greedy survivors-share loot selection without a campaign, scene, or inventory.</summary>
     public class EquipmentBattleLootSelectionTests {
-        /// <summary>Returns every index of a fixed-value pool with a draw that always picks the first candidate.</summary>
+        /// <summary>Returns every index when the share is 100%.</summary>
         [Fact]
-        public void Select_FullShare_DeliversEntirePoolWithoutDrawing() {
-            int draws = 0;
+        public void Select_FullShare_DeliversEntirePool() {
             LootSelection result = EquipmentBattleLootSelection.Select(
-                new[] { new LootCandidate(0, 100), new LootCandidate(1, 400) }, 100, _ => { draws++; return 0; });
-            Assert.Equal(0, draws);
+                new[] { new LootCandidate(0, 100), new LootCandidate(1, 400) }, 100);
             Assert.Equal(new[] { 0, 1 }, result.Selected.OrderBy(x => x));
             Assert.Equal(500, result.SumValue);
             Assert.Equal(500, result.TargetValue);
         }
 
-        /// <summary>Applies the share as the nearest achievable sum with indivisible items.</summary>
-        [Theory]
-        [InlineData(10, 0, 0)]
-        [InlineData(30, 1, 100)]
-        [InlineData(50, 1, 100)]
-        [InlineData(70, 1, 400)]
-        [InlineData(100, 2, 500)]
-        public void Select_SmallPool_DeliversNearestSum(int share, int expectedCount, int expectedSum) {
-            // Values 100 and 400: nearest sums are 100 (10-50%), and 400 (70-100%); 100% takes both.
-            // 10% targets 50 — the nearest subset is the cheaper sword (100), never "0 items".
+        /// <summary>Takes the most expensive item first, stopping on the first item that meets the target.</summary>
+        [Fact]
+        public void Select_GreedyOrder_TakesMostExpensiveFirst() {
+            // Values 100 and 400; total 500. 30% targets 150. The most expensive (400) already
+            // exceeds 150, so it is taken alone and the loop stops.
             LootSelection result = EquipmentBattleLootSelection.Select(
-                new[] { new LootCandidate(0, 100), new LootCandidate(1, 400) }, share, _ => 0);
-            Assert.Equal(expectedCount, result.Selected.Count);
-            Assert.Equal(expectedSum, result.SumValue);
-            Assert.Equal((500 * share + 50) / 100, result.TargetValue);
+                new[] { new LootCandidate(0, 100), new LootCandidate(1, 400) }, 30);
+            Assert.Equal(new[] { 1 }, result.Selected);
+            Assert.Equal(400, result.SumValue);
+            Assert.Equal(150, result.TargetValue);
         }
 
-        /// <summary>Keeps the single-candidate fallback so a cheap share still delivers one sword.</summary>
+        /// <summary>Stops on the first item that exceeds the target, even when it overshoots.</summary>
+        [Fact]
+        public void Select_LastItemExceedsTarget_StillTakesIt() {
+            // Values 300, 200, 100; total 600. 50% targets 300. Most expensive is 300 which
+            // equals the target, so it is taken and the loop stops; nothing else is added.
+            var pool = new[] { new LootCandidate(0, 300), new LootCandidate(1, 200), new LootCandidate(2, 100) };
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50);
+            Assert.Equal(new[] { 0 }, result.Selected);
+            Assert.Equal(300, result.SumValue);
+        }
+
+        /// <summary>Accumulates several cheap items until the running sum passes the target.</summary>
+        [Fact]
+        public void Select_CheapItems_AccumulateUntilTargetPassed() {
+            // Values 100, 100, 100, 100; total 400. 40% targets 160. Greedy takes 100, then 100
+            // (sum 200 >= 160) and stops; it does not take the third or fourth.
+            var pool = new[] { new LootCandidate(0, 100), new LootCandidate(1, 100), new LootCandidate(2, 100), new LootCandidate(3, 100) };
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 40);
+            Assert.Equal(2, result.Selected.Count);
+            Assert.Equal(200, result.SumValue);
+        }
+
+        /// <summary>A single cheap item below the target is still delivered (no-zero-loot rule).</summary>
         [Fact]
         public void Select_SingleCandidateBelowTarget_DeliversIt() {
-            LootSelection result = EquipmentBattleLootSelection.Select(
-                new[] { new LootCandidate(0, 400) }, 30, _ => 0);
+            LootSelection result = EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, 400) }, 30);
             Assert.Equal(new[] { 0 }, result.Selected);
             Assert.Equal(400, result.SumValue);
         }
 
-        /// <summary>Never exceeds the target when an affordable subset exists.</summary>
+        /// <summary>Even a tiny positive share delivers the most expensive single item.</summary>
         [Fact]
-        public void Select_AffordableSubset_StaysWithinTarget() {
-            // 100+100+100 pool; 30% targets 90, the nearest achievable sum is 100 (one sword).
-            var pool = new[] { new LootCandidate(0, 100), new LootCandidate(1, 100), new LootCandidate(2, 100) };
-            LootSelection result = EquipmentBattleLootSelection.Select(pool, 30, _ => 0);
-            Assert.Single(result.Selected);
-            Assert.Equal(100, result.SumValue);
-            Assert.Equal(90, result.TargetValue);
-        }
-
-        /// <summary>Uses the supplied draw callback, keeping the random outcome reproducible.</summary>
-        [Fact]
-        public void Select_WeightedOrder_UsesInjectedDraw() {
-            var pool = new[] { new LootCandidate(0, 900), new LootCandidate(1, 100) };
-            // Draw always returns the last candidate; 30% of 1000 targets 300, nearest is 100.
-            LootSelection result = EquipmentBattleLootSelection.Select(pool, 30, bound => bound - 1);
-            Assert.Single(result.Selected);
-            Assert.Contains(1, result.Selected);
-        }
-
-        /// <summary>Uses the weighted order to choose between equally close non-empty subsets.</summary>
-        [Fact]
-        public void Select_EqualValueAlternatives_UsesDrawToBreakTie() {
-            var pool = new[] { new LootCandidate(0, 100), new LootCandidate(1, 100) };
-            LootSelection first = EquipmentBattleLootSelection.Select(pool, 50, _ => 0);
-            LootSelection second = EquipmentBattleLootSelection.Select(pool, 50, bound => bound - 1);
-            Assert.Equal(new[] { 0 }, first.Selected);
-            Assert.Equal(new[] { 1 }, second.Selected);
+        public void Select_SmallShare_StillDeliversMostExpensive() {
+            var pool = new[] { new LootCandidate(0, 100), new LootCandidate(1, 400) };
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 1);
+            Assert.Equal(new[] { 1 }, result.Selected);
+            Assert.Equal(400, result.SumValue);
         }
 
         /// <summary>Returns the original soldier slot instead of the temporary position in the dead pool.</summary>
         [Fact]
         public void Select_OnlySecondSoldierDied_ReturnsSecondSlot() {
-            LootSelection result = EquipmentBattleLootSelection.Select(new[] { new LootCandidate(1, 400) }, 30, _ => 0);
+            LootSelection result = EquipmentBattleLootSelection.Select(new[] { new LootCandidate(1, 400) }, 30);
             Assert.Equal(new[] { 1 }, result.Selected);
         }
 
@@ -87,91 +79,141 @@ namespace WarAndEconomy.Tests {
         [Fact]
         public void Select_NonContiguousIdentifiers_ReturnsIdentifiers() {
             var pool = new[] { new LootCandidate(42, 100), new LootCandidate(99, 100) };
-            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50, bound => bound - 1);
-            Assert.Equal(new[] { 99 }, result.Selected);
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50);
+            // Equal values; stable order by index keeps 42 first, and 50% of 200 targets 100,
+            // so the first item alone meets the target.
+            Assert.Equal(new[] { 42 }, result.Selected);
         }
 
-        /// <summary>Computes the target without overflowing the intermediate percent multiplication.</summary>
+        /// <summary>Breaks equal-value ties by ascending pool index, deterministically.</summary>
         [Fact]
-        public void Select_LargeValues_ComputesExactTarget() {
-            var pool = new[] { new LootCandidate(0, 1000000000), new LootCandidate(1, 1000000000) };
-            LootSelection result = EquipmentBattleLootSelection.Select(pool, 90, _ => 0);
-            Assert.Equal(1800000000, result.TargetValue);
-            Assert.Equal(2000000000, result.SumValue);
-            Assert.Equal(new[] { 0, 1 }, result.Selected.OrderBy(index => index));
-        }
-
-        /// <summary>Rejects random draws outside the callback's advertised bounds.</summary>
-        [Theory]
-        [InlineData(-1)]
-        [InlineData(100)]
-        public void Select_InvalidDraw_Throws(int draw) {
-            Assert.Throws<InvalidOperationException>(() =>
-                EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, 100) }, 30, _ => draw));
-        }
-
-        /// <summary>Clamps old settings to the current user-approved 10..100 percent range.</summary>
-        [Theory]
-        [InlineData(int.MinValue, 10)]
-        [InlineData(0, 10)]
-        [InlineData(9, 10)]
-        [InlineData(10, 10)]
-        [InlineData(30, 30)]
-        [InlineData(100, 100)]
-        [InlineData(101, 100)]
-        public void NormalizeSharePercent_StoredValue_UsesSupportedRange(int stored, int expected) {
-            Assert.Equal(expected, EquipmentSettingsAccess.NormalizeSharePercent(stored));
+        public void Select_EqualValues_TiesBrokenByIndex() {
+            var pool = new[] { new LootCandidate(5, 200), new LootCandidate(3, 200) };
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50);
+            Assert.Equal(new[] { 3 }, result.Selected);
         }
 
         /// <summary>Handles an all-zero-value pool without dividing by zero.</summary>
         [Fact]
-        public void Select_ZeroValuePool_ReturnsDeterministically() {
+        public void Select_ZeroValuePool_ReturnsFirstCandidate() {
             var pool = new[] { new LootCandidate(0, 0), new LootCandidate(1, 0) };
-            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50, _ => 0);
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50);
             Assert.Equal(0, result.TargetValue);
             Assert.Equal(0, result.SumValue);
-            Assert.True(result.Selected.Count <= 2);
+            // Target is 0; the first candidate already meets it, so only one is taken.
+            Assert.Single(result.Selected);
         }
 
         /// <summary>Rejects empty pools and out-of-range shares before selecting.</summary>
         [Theory]
         [InlineData(-1)]
         [InlineData(0)]
-        [InlineData(9)]
         [InlineData(101)]
         public void Select_InvalidShare_Throws(int share) {
             Assert.Throws<InvalidOperationException>(() =>
-                EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, 100) }, share, _ => 0));
+                EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, 100) }, share));
         }
 
         /// <summary>Rejects negative candidate values that would break the sum arithmetic.</summary>
         [Fact]
         public void Select_NegativeValue_Throws() {
             Assert.Throws<InvalidOperationException>(() =>
-                EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, -5) }, 50, _ => 0));
+                EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, -5) }, 50));
         }
 
-        /// <summary>Empty pool is an explicit error rather than a silent empty selection.</summary>
+        /// <summary>No deaths produce no items and a zero-valued result.</summary>
         [Fact]
-        public void Select_EmptyPool_Throws() {
+        public void Select_EmptyPool_ReturnsEmpty() {
+            LootSelection result = EquipmentBattleLootSelection.Select(Array.Empty<LootCandidate>(), 50);
+            Assert.Empty(result.Selected);
+            Assert.Equal(0, result.SumValue);
+            Assert.Equal(0, result.TargetValue);
+        }
+
+        /// <summary>The whole battle's equipment is not limited by the two personal-sword bits.</summary>
+        [Fact]
+        public void Select_LargePool_SelectsNormally() {
+            var pool = Enumerable.Range(0, 10000).Select(i => new LootCandidate(i, 100)).ToArray();
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 50);
+            Assert.Equal(5000, result.Selected.Count);
+            Assert.Equal(500000, result.SumValue);
+        }
+
+        /// <summary>Wide totals are preserved rather than overflowing the result back to a negative integer.</summary>
+        [Fact]
+        public void Select_LargeValues_PreservesLongTotalAndFractionalTarget() {
+            var pool = new[] { new LootCandidate(0, int.MaxValue), new LootCandidate(1, int.MaxValue) };
+            LootSelection result = EquipmentBattleLootSelection.Select(pool, 99);
+            Assert.Equal(4252017621.06m, result.TargetValue);
+            Assert.Equal(4294967294L, result.SumValue);
+            Assert.Equal(2, result.Selected.Count);
+        }
+
+        /// <summary>A full share keeps zero-valued trailing items as well as valuable ones.</summary>
+        [Fact]
+        public void Select_FullShareWithZeroValues_DeliversEveryInstance() {
+            var pool = new[] { new LootCandidate(0, 100), new LootCandidate(1, 0), new LootCandidate(2, 0) };
+            Assert.Equal(new[] { 0, 1, 2 }, EquipmentBattleLootSelection.Select(pool, 100).Selected);
+        }
+
+        /// <summary>The target itself is not rounded before the greedy threshold comparison.</summary>
+        [Fact]
+        public void Select_FractionalTarget_PreservesFraction() {
+            LootSelection result = EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, 101) }, 33);
+            Assert.Equal(33.33m, result.TargetValue);
+        }
+
+        /// <summary>Duplicate identifiers cannot deliver the same selected position twice.</summary>
+        [Fact]
+        public void Select_DuplicateIdentifiers_Rejects() {
             Assert.Throws<InvalidOperationException>(() =>
-                EquipmentBattleLootSelection.Select(Array.Empty<LootCandidate>(), 50, _ => 0));
+                EquipmentBattleLootSelection.Select(new[] { new LootCandidate(0, 1), new LootCandidate(0, 2) }, 50));
+        }
+
+        /// <summary>The approved share remains 1/N, including heroes and wounded survivors in N.</summary>
+        [Theory]
+        [InlineData(1, 100)]
+        [InlineData(2, 50)]
+        [InlineData(3, 33)]
+        [InlineData(5, 20)]
+        [InlineData(25, 4)]
+        [InlineData(100, 1)]
+        [InlineData(200, 1)]
+        [InlineData(int.MaxValue, 1)]
+        public void SurvivorSharePercent_LivingFighters_UsesReciprocal(int living, int expected) {
+            Assert.Equal(expected, EquipmentBattleLootSelection.SurvivorSharePercent(living));
+        }
+
+        /// <summary>An empty winning side is invalid rather than an invented full-share winner.</summary>
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void SurvivorSharePercent_NoLivingFighters_Rejects(int living) {
+            Assert.Throws<InvalidOperationException>(() => EquipmentBattleLootSelection.SurvivorSharePercent(living));
         }
     }
 
     /// <summary>Verifies the ledger's once-per-battle loot commitment and discard accounting.</summary>
     public class EquipmentBattleLootLedgerTests {
-        /// <summary>Commits a player share once and never re-draws after a save round-trip.</summary>
+        /// <summary>A shared-pool position cannot be committed as a personal sword without that soldier's death.</summary>
         [Fact]
-        public void ResolvePlayerLoot_CommittedOnce_NotRedrawn() {
+        public void ResolveLootShare_UnrelatedEnemyIndex_RejectsBeforeSavingInvalidMask() {
+            EquipmentBattleLedger ledger = BeginBoth();
+            Assert.Throws<InvalidOperationException>(() => ledger.ResolveLootShare(new[] { 0 }));
+            Assert.False(ledger.LootResolved);
+        }
+
+        /// <summary>Commits a survivor share once and never recomputes after a save round-trip.</summary>
+        [Fact]
+        public void ResolveLootShare_CommittedOnce_NotRecomputed() {
             EquipmentBattleLedger ledger = BeginBoth();
             Assert.True(ledger.RecordCasualty(0, true));
             Assert.True(ledger.RecordCasualty(1, true));
-            ledger.ResolvePlayerLoot(new[] { 0 });
-            Assert.True(ledger.PlayerLootResolved);
-            Assert.Equal(new[] { 0 }, ledger.PlayerLoot);
-            ledger.ResolvePlayerLoot(new[] { 0, 1 });
-            Assert.Equal(new[] { 0 }, ledger.PlayerLoot);
+            ledger.ResolveLootShare(new[] { 0 });
+            Assert.True(ledger.LootResolved);
+            Assert.Equal(new[] { 0 }, ledger.LootShare);
+            ledger.ResolveLootShare(new[] { 0, 1 });
+            Assert.Equal(new[] { 0 }, ledger.LootShare);
             Assert.True(ledger.Discard(1));
             int lootCount = 0;
             Assert.True(ledger.Deliver(0, () => lootCount, delta => lootCount += delta, out _));
@@ -180,7 +222,7 @@ namespace WarAndEconomy.Tests {
 
             var loaded = new EquipmentBattleLedger();
             Assert.True(loaded.Restore(ledger.Snapshot()));
-            Assert.Equal(new[] { 0 }, loaded.PlayerLoot);
+            Assert.Equal(new[] { 0 }, loaded.LootShare);
             Assert.Equal(EquipmentSoldierState.Transferred, loaded.State(0));
             Assert.Equal(EquipmentSoldierState.Discarded, loaded.State(1));
         }
@@ -192,17 +234,17 @@ namespace WarAndEconomy.Tests {
             Assert.True(ledger.RecordCasualty(0, true));
             int lootCount = 0;
             Assert.True(ledger.Deliver(0, () => lootCount, delta => lootCount += delta, out _));
-            ledger.ResolvePlayerLoot(new[] { 0 });
+            ledger.ResolveLootShare(new[] { 0 });
             Assert.True(ledger.Settle());
 
             Assert.True(ledger.Begin(new[] { 30 }, 1, 0, out _));
-            Assert.False(ledger.PlayerLootResolved);
-            Assert.Empty(ledger.PlayerLoot);
+            Assert.False(ledger.LootResolved);
+            Assert.Empty(ledger.LootShare);
             Assert.True(ledger.ReserveSpawn(1));
             Assert.True(ledger.ConfirmSpawn(1));
             Assert.True(ledger.RecordCasualty(1, true));
-            ledger.ResolvePlayerLoot(new[] { 1 });
-            Assert.Equal(new[] { 1 }, ledger.PlayerLoot);
+            ledger.ResolveLootShare(new[] { 1 });
+            Assert.Equal(new[] { 1 }, ledger.LootShare);
         }
 
         /// <summary>Discard marks the remainder without an inventory change and survives settling.</summary>
@@ -228,18 +270,18 @@ namespace WarAndEconomy.Tests {
             Assert.False(ledger.Discard(0));
         }
 
-        /// <summary>Unsettled battles never carry a committed player-loot mask.</summary>
+        /// <summary>Unsettled battles never carry a committed share mask.</summary>
         [Theory]
         [InlineData(1)]
         [InlineData(3)]
-        public void Restore_PlayerLootOnUnsettledBattle_Rejects(int mask) {
+        public void Restore_LootShareOnUnsettledBattle_Rejects(int mask) {
             var ledger = new EquipmentBattleLedger();
             Assert.False(ledger.Restore(new(3, 3, 10, 20, 1, 0, false, mask)));
         }
 
         /// <summary>Rejects a committed mask that names a soldier who did not die.</summary>
         [Fact]
-        public void Restore_PlayerLootOnWoundedSoldier_Rejects() {
+        public void Restore_LootShareOnWoundedSoldier_Rejects() {
             var ledger = new EquipmentBattleLedger();
             // Soldier 0 wounded (state 1), soldier 1 killed (state 3), settled, mask names soldier 0.
             Assert.False(ledger.Restore(new(1, 3, 10, 20, 2, 1, true, 1)));
@@ -251,7 +293,7 @@ namespace WarAndEconomy.Tests {
             var ledger = new EquipmentBattleLedger();
             // Both soldiers killed (state 3), settled, mask names soldier 1 only.
             Assert.True(ledger.Restore(new(3, 3, 10, 20, 3, 0, true, 2)));
-            Assert.Equal(new[] { 1 }, ledger.PlayerLoot);
+            Assert.Equal(new[] { 1 }, ledger.LootShare);
         }
 
         /// <summary>Creates a ledger with both soldiers spawned and confirmed.</summary>
