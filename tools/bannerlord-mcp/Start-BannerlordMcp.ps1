@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Resolve-BannerlordModules.ps1')
 if ([string]::IsNullOrWhiteSpace($GameDirectory)) {
     throw 'BANNERLORD_GAME_DIR is not set.'
 }
@@ -33,16 +34,7 @@ $modules = @(
     'WarAndEconomy',
     'Bannerlord.GABS'
 )
-foreach ($module in $modules) {
-    $manifestPath = Join-Path $GameDirectory "Modules\$module\SubModule.xml"
-    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        throw "Missing module manifest: $manifestPath"
-    }
-    [xml] $manifest = [IO.File]::ReadAllText($manifestPath)
-    if ($manifest.Module.Id.value -ne $module) {
-        throw "Unexpected module ID in $manifestPath."
-    }
-}
+$resolvedModules = @(Resolve-BannerlordModules -GameDirectory $GameDirectory -ModuleIds $modules)
 
 $binaryDirectory = Join-Path $GameDirectory 'bin\Win64_Shipping_Client'
 $executable = Join-Path $binaryDirectory 'Bannerlord.exe'
@@ -54,8 +46,10 @@ if ($ValidateOnly) {
     [pscustomobject] @{
         Executable = $executable
         Modules = $modules
+        ModulePaths = $resolvedModules
         Arguments = @('/singleplayer', $moduleArgument)
         ChangesGameSettings = $false
+        CreatesModuleLinks = $false
     }
     return
 }

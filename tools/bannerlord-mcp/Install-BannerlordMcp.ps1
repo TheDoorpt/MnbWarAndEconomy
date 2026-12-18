@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Installs the already-built local GABS bridge and links the existing Workshop dependencies.
+Installs the already-built local GABS bridge without copying or linking dependencies.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
@@ -9,17 +9,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Resolve-BannerlordModules.ps1')
 if ([string]::IsNullOrWhiteSpace($GameDirectory)) {
     throw 'BANNERLORD_GAME_DIR is not set.'
 }
 $GameDirectory = [IO.Path]::GetFullPath($GameDirectory)
-$workshopDirectory = Join-Path (Split-Path (Split-Path $GameDirectory)) 'workshop\content\261550'
-$dependencies = [ordered] @{
-    'Bannerlord.Harmony' = '2859188632'
-    'Bannerlord.ButterLib' = '2859232415'
-    'Bannerlord.UIExtenderEx' = '2859222409'
-    'Bannerlord.MBOptionScreen' = '2859238197'
-}
+$dependencies = @(
+    'Bannerlord.Harmony',
+    'Bannerlord.ButterLib',
+    'Bannerlord.UIExtenderEx',
+    'Bannerlord.MBOptionScreen'
+)
 
 $buildDirectory = Join-Path $SourceDirectory 'src\Bannerlord.GABS\bin\x64\Beta_Release\net472'
 $mainDll = Join-Path $buildDirectory 'Bannerlord.GABS.v1.5.7.dll'
@@ -37,33 +37,12 @@ if (Get-Process -Name 'Bannerlord', 'Bannerlord.BLSE.Standalone', 'TaleWorlds.Mo
     throw 'Close Bannerlord and its launcher before installing the bridge.'
 }
 
-# Validate every dependency before making any change. Never replace an existing module.
-foreach ($entry in $dependencies.GetEnumerator()) {
-    $target = Join-Path $workshopDirectory $entry.Value
-    $link = Join-Path $GameDirectory "Modules\$($entry.Key)"
-    [xml] $manifest = [IO.File]::ReadAllText((Join-Path $target 'SubModule.xml'))
-    if ($manifest.Module.Id.value -ne $entry.Key) {
-        throw "Unexpected Workshop module at $target."
-    }
-    if (Test-Path -LiteralPath $link) {
-        [xml] $existing = [IO.File]::ReadAllText((Join-Path $link 'SubModule.xml'))
-        if ($existing.Module.Id.value -ne $entry.Key) {
-            throw "Refusing to replace an unexpected module: $link"
-        }
-    }
-}
+# The game discovers Workshop modules itself. Extra links cause duplicate module IDs.
+$null = @(Resolve-BannerlordModules -GameDirectory $GameDirectory -ModuleIds $dependencies)
 
 $destination = Join-Path $GameDirectory 'Modules\Bannerlord.GABS'
 if (Test-Path -LiteralPath $destination) {
     throw "The bridge destination already exists; inspect it before updating: $destination"
-}
-
-foreach ($entry in $dependencies.GetEnumerator()) {
-    $target = Join-Path $workshopDirectory $entry.Value
-    $link = Join-Path $GameDirectory "Modules\$($entry.Key)"
-    if (-not (Test-Path -LiteralPath $link) -and $PSCmdlet.ShouldProcess($link, "Create junction to $target")) {
-        New-Item -ItemType Junction -Path $link -Target $target | Out-Null
-    }
 }
 
 if ($PSCmdlet.ShouldProcess($destination, 'Install the locally built Bannerlord.GABS module')) {
