@@ -2318,14 +2318,34 @@ P1, не ожидая игрового прогона R7.
 Подключить единый запрет изменений для обоих направлений конфликта:
 `setup_chain` после старого резерва и `setup_equipment` после `setup_chain`.
 
-- [ ] Новый реестр, уникальные ID, собственная схема.
-- [ ] Регистрация необходимых save types.
-- [ ] Сохранение точных слотов и модификаторов.
-- [ ] Валидация загрузки и отсутствие автоматической починки.
-- [ ] Единый debug-доступ и взаимное исключение режимов.
-- [ ] Тесты реального SyncData-контракта через managed store.
+- [x] Новый реестр, уникальные ID, собственная схема
+  (`IndividualSoldierRecord`, `IndividualStateRecord`, схема 1).
+- [x] Регистрация необходимых save types
+  (`FirstChainSaveDefiner`, база `612600`, классы 6–7, struct 1,
+  enum 21, контейнеры `List<...>`).
+- [x] Сохранение точных слотов и модификаторов
+  (`PersonalEquipmentSlot` с живым `EquipmentElement` и контрольными ID).
+- [x] Валидация загрузки и отсутствие автоматической починки
+  (`IndividualStateValidation`: RecoveryRequired с точной причиной).
+- [x] Единый debug-доступ и взаимное исключение режимов
+  (`DebugMutationAccess`, `ModeConflict`, `HasCommitment` в обоих
+  поведениях).
+- [x] Тесты реального SyncData-контракта через managed store
+  (`IndividualEquipmentSaveTests`, `IndividualStateValidationTests`,
+  `FirstChainSaveDefinerTests`).
 
 **Выход:** корректные пустые/заполненные данные, повреждение блокируется.
+
+**Статус: выполнено 2026-12-21** — `project_code/Save/FirstChainSaveDefiner.cs`,
+`project_code/Diagnostics/DebugMutationAccess.cs`,
+`project_code/Economy/FirstChain/ModeConflict.cs`,
+`project_code/Equipment/Individual/` (записи, валидация, поведение,
+команда `wae.individual_registry`). Сборка net472 + net6.0 —
+0 ошибок/предупреждений, 295 тестов пройдено,
+`dotnet format --verify-no-changes` без замечаний. Нативная
+сериализация и round-trip сейва в игре остаются на приёмку R6/P3:
+тестовый `IDataStore` проверяет контракт ключей, но не регистрацию
+типов движком.
 
 ### P4. Найм, повышение, UI
 
