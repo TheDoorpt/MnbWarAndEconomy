@@ -37,6 +37,19 @@
   [Боевой охват, правила и отчёты](docs/works/individual_troop_equipment.md#боевой-кодовый-рубеж).
 - `wae.equipment_report` сохраняет диагностику в новый текстовый файл:
   `<Документы>/Mount and Blade II Bannerlord/WarAndEconomy/Reports/`.
+- Реализована первая экономическая цепочка (P1–P9, кодовая готовность):
+  реестр individual-бойцов с save-контрактом, подтверждённый найм,
+  повышение с полным комплектом и минимальный UI, боевая интеграция
+  личного комплекта, кузня `wae_town_smithy` с настраиваемым рецептом
+  `ModuleData/production_recipes.xml`, единственная адресная поставка
+  железа на реальных перевозчиках, однократный производственный цикл и
+  локальное получение меча. Команды: `wae.setup_chain`, `wae.chain_status`,
+  `wae.chain_candidates`, `wae.setup_smithy`, `wae.setup_supply`,
+  `wae.disable_supply`, `wae.collect`, `wae.upgrade_preview`,
+  `wae.upgrade_apply`, `wae.activate_first_chain`, `wae.individual_registry`.
+  Игровая приёмка (P10) не выполнялась.
+  [Порядок и статусы](docs/feature_plan/first_economic_chain.md),
+  [сценарии приёмки](docs/feature_plan/feature_test.md).
 - Историческая приёмка MCM 30% проверяла прежний алгоритм и не считается
   приёмкой нового общего пула. [Ручной сценарий](docs/works/battle_loot_share_manual_check.md)
   пройдён 2026-12-18.

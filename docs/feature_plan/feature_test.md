@@ -40,15 +40,24 @@
    и загрузить исходный контрольный слот. Не повторять изменяющую команду
    в надежде, что она «вернёт недостающее».
 
-### 0.1. Команды в этом документе пока проектируемые
+### 0.1. Состояние команд (обновлено 2026-12-21)
 
-На момент составления есть старые команды прототипа:
+Реализованы и совпадают с `wae.help`: старые прототипа
 `wae.help`, `wae.debug`, `wae.equipment_inventory`,
 `wae.setup_equipment`, `wae.check_equipment`, `wae.cleanup_equipment`,
-`wae.equipment_combat`, `wae.equipment_report` и диагностика настроек.
+`wae.equipment_combat`, `wae.equipment_report`, `wae.equipment_settings`,
+`wae.equipment_variants`, а также цепочные: `wae.individual_registry`,
+`wae.activate_first_chain`, `wae.setup_chain`, `wae.setup_smithy`,
+`wae.setup_supply`, `wae.disable_supply`, `wae.collect`,
+`wae.chain_candidates`, `wae.chain_status`, `wae.upgrade_preview`,
+`wae.upgrade_apply`.
 
-Новые `chain_*`, `setup_chain`, `individual_status`,
-`equipment_variants`, `open_upgrade` **ещё не реализованы**.
+Целевые имена из плана, ещё **не реализованные** как отдельные команды:
+`individual_status` (покрытие — `wae.individual_registry`),
+`chain_supply on|off` (покрытие — `wae.setup_supply`/`wae.disable_supply`),
+`chain_collect` (покрытие — пункт города «Collect smithy output» и
+`wae.collect`), `open_upgrade` (покрытие — пункт города «Squad equipment»
+и `wae.upgrade_preview`/`wae.upgrade_apply`), `chain_check`, `chain_report`.
 Здесь записан целевой интерфейс из плана реализации.
 
 Перед игровой приёмкой агент-исполнитель обязан:
