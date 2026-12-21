@@ -67,9 +67,16 @@ namespace WarAndEconomy.Equipment.Individual {
         internal bool HasCommitment => _loadPhase != IndividualStatePhase.Disabled || _records.Count > 0
             || _battlePending || !string.IsNullOrEmpty(_fault);
 
-        /// <summary>Registers the post-Done reconciliation listener for the tracked branch.</summary>
+        /// <summary>Registers the post-Done reconciliation listener and the town menu entries.</summary>
         public override void RegisterEvents() {
             CampaignEvents.PlayerUpgradedTroopsEvent.AddNonSerializedListener(this, OnPlayerUpgradedTroops);
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+        }
+
+        /// <summary>Registers the town menu entries once per launched session.</summary>
+        /// <param name="starter">The campaign game starter of the launched session.</param>
+        private static void OnSessionLaunched(CampaignGameStarter starter) {
+            TroopUpgradeMenu.Register(starter);
         }
 
         /// <summary>Records the upgrade notification this registry is about to fire itself.</summary>
