@@ -389,8 +389,14 @@ namespace WarAndEconomy.Economy.FirstChain {
             _phase = SupplyPhase.Delivered;
             Trace("Shipment " + _shipmentId + " delivered " + _quota + " " + ReservedItemId
                 + " to the smithy stock of '" + _receiverTownId + "' before the native sale.");
-            // Plan §14.4 step 8: the free-smithy TryStart hook belongs to P8; the delivered
-            // stock stays even when a later start refuses.
+            // Plan §14.4 step 8: a free smithy starts a cycle now; a refused start leaves the
+            // delivered stock at the input and the hourly tick retries later.
+            if (smithy != null) {
+                string startRefusal = smithy.StartCycleAfterDelivery();
+                if (startRefusal.Length > 0) {
+                    Trace("Cycle start after delivery refused: " + startRefusal);
+                }
+            }
             return true;
         }
 

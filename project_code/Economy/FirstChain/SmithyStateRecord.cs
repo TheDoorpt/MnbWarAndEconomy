@@ -45,6 +45,10 @@ namespace WarAndEconomy.Economy.FirstChain {
         [SaveableField(1)]
         public int Schema;
 
+        /// <summary>The unique ID of the running or last started production cycle.</summary>
+        [SaveableField(16)]
+        public long CycleId;
+
         /// <summary>The persisted lifecycle phase.</summary>
         [SaveableField(2)]
         public SmithyPhase Phase;

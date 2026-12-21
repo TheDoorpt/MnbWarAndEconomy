@@ -37,10 +37,18 @@ namespace WarAndEconomy.Economy.FirstChain {
         private int _cycleDurationDays;
         private readonly List<SmithyStockEntry> _cycleInputs = new();
         private readonly List<SmithyStockEntry> _cycleOutputs = new();
+        private long _cycleId;
         private string _fault = "";
         private SmithyRecipeBinder.Result? _recipeBinding;
         private string _recipePath = "";
         private string _recipeSchema = "";
+        private readonly SmithyProductionService _production = new();
+        private readonly SmithyStockWorldAdapter _stockWorld;
+
+        /// <summary>Creates the behavior and binds its stock world adapter.</summary>
+        public TownSmithyCampaignBehavior() {
+            _stockWorld = new SmithyStockWorldAdapter(this);
+        }
 
         /// <summary>Resolves the current campaign behavior without keeping stale references.</summary>
         /// <returns>The behavior, or null outside a campaign.</returns>
@@ -49,8 +57,33 @@ namespace WarAndEconomy.Economy.FirstChain {
             return campaign != null ? campaign.GetCampaignBehavior<TownSmithyCampaignBehavior>() : null;
         }
 
-        /// <summary>Registers no campaign events; the smithy is driven by commands and the recipe file.</summary>
+        /// <summary>Registers the hourly production tick after the loaded world is consistent.</summary>
         public override void RegisterEvents() {
+            CampaignEvents.HourlyTickEvent.AddNonSerializedListener(this, OnHourlyTick);
+        }
+
+        /// <summary>Runs at most one completion and one start per tick, in the fixed order.</summary>
+        /// <remarks>
+        /// Plan §15.3: complete first, then start, each once per call, with no catch-up loop;
+        /// an idle smithy never accumulates a historical backlog.
+        /// </remarks>
+        private void OnHourlyTick() {
+            if (!IsActive) {
+                return;
+            }
+            int today = CurrentDay();
+            string error;
+            if (_production.IsRunning && _production.TryComplete(today, _stockWorld, out error)) {
+                Trace("Cycle " + _production.CycleId + " completed on day " + today + ".");
+                SyncCycleFields();
+            }
+            if (!_production.IsRunning) {
+                SmithyRecipe? recipe = ResolveStartRecipe();
+                if (recipe != null && _production.TryStart(recipe, today, _stockWorld, out error)) {
+                    Trace("Cycle " + _production.CycleId + " started on day " + today + ".");
+                    SyncCycleFields();
+                }
+            }
         }
 
         /// <summary>Whether the smithy is set up and healthy enough for the building filter.</summary>
@@ -72,6 +105,7 @@ namespace WarAndEconomy.Economy.FirstChain {
                 CycleDurationDays = _cycleDurationDays,
                 CycleInputs = new List<SmithyStockEntry>(_cycleInputs),
                 CycleOutputs = new List<SmithyStockEntry>(_cycleOutputs),
+                CycleId = _cycleId,
                 Fault = _fault,
             };
             if (dataStore.SyncData("smithy", ref record)) {
@@ -91,6 +125,8 @@ namespace WarAndEconomy.Economy.FirstChain {
                 _cycleDurationDays = 0;
                 _cycleInputs.Clear();
                 _cycleOutputs.Clear();
+                _cycleId = 0;
+                _production.Restore(null, 0);
                 _fault = "";
             }
         }
@@ -127,6 +163,7 @@ namespace WarAndEconomy.Economy.FirstChain {
             if (record.CycleOutputs != null) {
                 _cycleOutputs.AddRange(record.CycleOutputs);
             }
+            _cycleId = record.CycleId;
             _fault = record.Fault ?? "";
             if (!string.IsNullOrEmpty(_fault)) {
                 return;
@@ -135,6 +172,7 @@ namespace WarAndEconomy.Economy.FirstChain {
                 if (_townId.Length > 0 || _recipeId.Length > 0 || _cycleActive) {
                     _fault = "SmithyState: an empty phase cannot carry a town, a recipe, or a cycle.";
                 }
+                _production.Restore(null, 0);
                 return;
             }
             if (_phase != SmithyPhase.Active || _townId.Length == 0 || _recipeId.Length == 0) {
@@ -147,6 +185,29 @@ namespace WarAndEconomy.Economy.FirstChain {
             }
             VerifySavedBuilding();
             VerifyCycleSnapshot();
+            if (!string.IsNullOrEmpty(_fault)) {
+                return;
+            }
+            if (_cycleActive) {
+                var inputs = new List<SmithyRecipeItem>();
+                foreach (SmithyStockEntry entry in _cycleInputs) {
+                    inputs.Add(new SmithyRecipeItem(entry.ItemId, entry.Count));
+                }
+                var outputs = new List<SmithyRecipeItem>();
+                foreach (SmithyStockEntry entry in _cycleOutputs) {
+                    outputs.Add(new SmithyRecipeItem(entry.ItemId, entry.Count));
+                }
+                try {
+                    _production.Restore(new SmithyCycleSnapshot(_cycleRecipeId, inputs, outputs,
+                        _cycleStartDay, _cycleDurationDays), _cycleId);
+                }
+                catch (ArgumentException exception) {
+                    _fault = "SmithyCycle: " + exception.Message;
+                }
+            }
+            else {
+                _production.Restore(null, _cycleId);
+            }
         }
 
         /// <summary>Verifies exactly one saved smithy building in the saved town (plan §13.1 step 4).</summary>
@@ -241,6 +302,100 @@ namespace WarAndEconomy.Economy.FirstChain {
         /// <returns>True when the smithy is active in this town and healthy.</returns>
         internal bool IsReceiverTown(string townId) {
             return IsActive && string.Equals(_townId, townId, StringComparison.Ordinal);
+        }
+
+        /// <summary>Starts one cycle after a successful delivery when the smithy is free.</summary>
+        /// <returns>An empty string when the cycle started; otherwise the refusal reason.</returns>
+        /// <remarks>
+        /// Plan §14.4 step 8: a refused start leaves the delivered stock at the input; the
+        /// hourly tick retries the start later, never a delivery rollback.
+        /// </remarks>
+        internal string StartCycleAfterDelivery() {
+            if (!IsActive) {
+                return "The smithy is not active.";
+            }
+            SmithyRecipe? recipe = ResolveStartRecipe();
+            if (recipe == null) {
+                return "No valid recipe to start.";
+            }
+            return _production.TryStart(recipe, CurrentDay(), _stockWorld, out string error) ? "" : error;
+        }
+
+        /// <summary>Copies the production service state into the persisted cycle fields.</summary>
+        private void SyncCycleFields() {
+            SmithyCycleSnapshot? snapshot = _production.Snapshot;
+            _cycleId = _production.CycleId;
+            _cycleActive = snapshot != null;
+            _cycleRecipeId = snapshot?.RecipeId ?? "";
+            _cycleStartDay = snapshot?.StartDay ?? 0;
+            _cycleDurationDays = snapshot?.DurationDays ?? 0;
+            _cycleInputs.Clear();
+            _cycleOutputs.Clear();
+            if (snapshot != null) {
+                foreach (SmithyRecipeItem input in snapshot.Inputs) {
+                    _cycleInputs.Add(new SmithyStockEntry(input.ItemId, input.Count));
+                }
+                foreach (SmithyRecipeItem output in snapshot.Outputs) {
+                    _cycleOutputs.Add(new SmithyStockEntry(output.ItemId, output.Count));
+                }
+            }
+        }
+
+        /// <summary>Resolves the configured recipe for a new start from the bound set.</summary>
+        /// <returns>The recipe, or null when the set is invalid or the ID is unknown.</returns>
+        private SmithyRecipe? ResolveStartRecipe() {
+            SmithyRecipeBinder.Result bound = GetRecipes();
+            if (bound.Errors.Count > 0) {
+                return null;
+            }
+            foreach (SmithyRecipe recipe in bound.Recipes) {
+                if (string.Equals(recipe.RecipeId, _recipeId, StringComparison.Ordinal)) {
+                    return recipe;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Reads the current whole campaign day from the monotonic campaign clock.</summary>
+        /// <returns>The floored elapsed days.</returns>
+        private static int CurrentDay() {
+            return (int)Math.Floor(CampaignTime.Now.ElapsedDaysUntilNow);
+        }
+
+        /// <summary>Reads the available count of one item in a stock list.</summary>
+        private static int CountIn(List<SmithyStockEntry> stock, string itemId) {
+            foreach (SmithyStockEntry entry in stock) {
+                if (string.Equals(entry.ItemId, itemId, StringComparison.Ordinal)) {
+                    return entry.Count;
+                }
+            }
+            return 0;
+        }
+
+        /// <summary>Applies a signed delta to one stock list, removing exhausted entries.</summary>
+        private static void ChangeIn(List<SmithyStockEntry> stock, string itemId, int delta) {
+            foreach (SmithyStockEntry entry in stock) {
+                if (string.Equals(entry.ItemId, itemId, StringComparison.Ordinal)) {
+                    entry.Count += delta;
+                    if (entry.Count <= 0) {
+                        stock.Remove(entry);
+                    }
+                    return;
+                }
+            }
+            if (delta > 0) {
+                stock.Add(new SmithyStockEntry(itemId, delta));
+            }
+        }
+
+        private readonly Queue<string> _trace = new();
+
+        /// <summary>Enqueues one bounded diagnostic trace line.</summary>
+        private void Trace(string message) {
+            if (_trace.Count == 40) {
+                _trace.Dequeue();
+            }
+            _trace.Enqueue(message);
         }
 
         /// <summary>Validates the whole setup without changing any state (plan §18 P6).</summary>
@@ -347,6 +502,11 @@ namespace WarAndEconomy.Economy.FirstChain {
             if (_cycleActive) {
                 text.AppendLine($"Cycle '{_cycleRecipeId}': start={_cycleStartDay}, duration={_cycleDurationDays}, "
                     + "inputs=" + DescribeStock(_cycleInputs) + ", outputs=" + DescribeStock(_cycleOutputs));
+            }
+            text.AppendLine($"Production: cycleId={_cycleId}; running={_production.IsRunning}; "
+                + $"recoveryRequired={_production.IsRecoveryRequired}");
+            foreach (string entry in _trace) {
+                text.AppendLine(entry);
             }
             return text.ToString();
         }
@@ -477,6 +637,37 @@ namespace WarAndEconomy.Economy.FirstChain {
         /// <summary>Displays an empty control string with the console's explicit token.</summary>
         private static string Display(string value) {
             return string.IsNullOrEmpty(value) ? "none" : value;
+        }
+
+        /// <summary>The stock world adapter binding the production service to the saved stocks.</summary>
+        private sealed class SmithyStockWorldAdapter : ISmithyStockWorld {
+            private readonly TownSmithyCampaignBehavior _owner;
+
+            /// <summary>Creates the adapter for one behavior.</summary>
+            /// <param name="owner">The owning behavior with its stock lists.</param>
+            internal SmithyStockWorldAdapter(TownSmithyCampaignBehavior owner) {
+                _owner = owner;
+            }
+
+            /// <inheritdoc/>
+            public int ReadInput(string itemId) {
+                return CountIn(_owner._inputStock, itemId);
+            }
+
+            /// <inheritdoc/>
+            public int ReadOutput(string itemId) {
+                return CountIn(_owner._outputStock, itemId);
+            }
+
+            /// <inheritdoc/>
+            public void ChangeInput(string itemId, int delta) {
+                ChangeIn(_owner._inputStock, itemId, delta);
+            }
+
+            /// <inheritdoc/>
+            public void ChangeOutput(string itemId, int delta) {
+                ChangeIn(_owner._outputStock, itemId, delta);
+            }
         }
     }
 }
