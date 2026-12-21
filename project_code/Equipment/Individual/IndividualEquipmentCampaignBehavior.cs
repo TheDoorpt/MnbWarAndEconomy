@@ -24,6 +24,7 @@ namespace WarAndEconomy.Equipment.Individual {
         private readonly List<IndividualSoldierRecord> _records = new();
         private IndividualStatePhase _loadPhase = IndividualStatePhase.Disabled;
         private RecruitmentObservation? _observation;
+        private (CharacterObject From, CharacterObject To, int Count)? _expectedUpgrade;
 
         /// <summary>True when the loaded registry blocks new operations until the original save is loaded.</summary>
         internal bool IsRecoveryRequired => _loadPhase == IndividualStatePhase.RecoveryRequired;
@@ -66,8 +67,32 @@ namespace WarAndEconomy.Equipment.Individual {
         internal bool HasCommitment => _loadPhase != IndividualStatePhase.Disabled || _records.Count > 0
             || _battlePending || !string.IsNullOrEmpty(_fault);
 
-        /// <summary>Registers no automatic campaign mutations in this milestone.</summary>
+        /// <summary>Registers the post-Done reconciliation listener for the tracked branch.</summary>
         public override void RegisterEvents() {
+            CampaignEvents.PlayerUpgradedTroopsEvent.AddNonSerializedListener(this, OnPlayerUpgradedTroops);
+        }
+
+        /// <summary>Records the upgrade notification this registry is about to fire itself.</summary>
+        /// <param name="from">The source troop of the committed upgrade.</param>
+        /// <param name="to">The target troop of the committed upgrade.</param>
+        /// <param name="count">The number of upgraded soldiers.</param>
+        internal void ExpectUpgradeNotification(CharacterObject from, CharacterObject to, int count) {
+            _expectedUpgrade = (from, to, count);
+        }
+
+        /// <summary>Reconciles one upgrade event; an uncommitted tracked upgrade is a fault, never a kit dispensing.</summary>
+        private void OnPlayerUpgradedTroops(CharacterObject from, CharacterObject to, int count) {
+            (CharacterObject From, CharacterObject To, int Count)? expected = _expectedUpgrade;
+            _expectedUpgrade = null;
+            if (expected != null && expected.Value.From == from && expected.Value.To == to
+                && expected.Value.Count == count) {
+                return;
+            }
+            if (TroopUpgradeBypassRules.IsTrackedTroop(from != null ? from.StringId : null)
+                || TroopUpgradeBypassRules.IsTrackedTroop(to != null ? to.StringId : null)) {
+                Fault("UnexpectedUpgrade: a tracked-branch upgrade happened outside the registry commit. "
+                    + "Items and kits are not adjusted automatically; load the original test save.");
+            }
         }
 
         /// <summary>Stores and reloads the flat registry record using the plan §6.7 key set.</summary>
@@ -93,6 +118,7 @@ namespace WarAndEconomy.Equipment.Individual {
         /// <summary>Applies the loaded record through the pure validator without repairing data.</summary>
         private void ApplyLoaded(IndividualStateRecord record, int found) {
             _observation = null;
+            _expectedUpgrade = null;
             if (found == 0) {
                 _records.Clear();
                 _schema = IndividualStateValidation.CurrentSchema;

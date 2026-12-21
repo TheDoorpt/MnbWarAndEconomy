@@ -375,6 +375,7 @@ namespace WarAndEconomy.Equipment.Individual {
             public void NotifyUpgraded(int count) {
                 CharacterObject source = RequireTroop(FirstChainProfile.SourceTroopId);
                 CharacterObject target = RequireTroop(FirstChainProfile.TargetTroopId);
+                _behavior.ExpectUpgradeNotification(source, target, count);
                 CampaignEventDispatcher.Instance.OnPlayerUpgradedTroops(source, target, count);
             }
 
