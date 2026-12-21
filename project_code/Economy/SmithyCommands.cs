@@ -6,6 +6,7 @@ using TaleWorlds.Library;
 using WarAndEconomy.Diagnostics;
 using WarAndEconomy.Economy.FirstChain;
 using WarAndEconomy.Equipment.Individual;
+using WarAndEconomy.Items;
 
 namespace WarAndEconomy.Economy {
     /// <summary>Console diagnostics and setup for the first economic chain services.</summary>
@@ -102,6 +103,31 @@ namespace WarAndEconomy.Economy {
                 return "Supply setup failed: " + failure;
             }
             return "Supply assignment applied; it waits for the next native villager loading.\n" + behavior.Describe();
+        }
+
+        /// <summary>Collects smithy outputs into the main party through the shared transfer.</summary>
+        /// <param name="arguments">Optional positive count; the default is the whole available pair.</param>
+        /// <returns>The transfer outcome plus the smithy report.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("collect", "wae")]
+        public static string CollectOutput(List<string>? arguments) {
+            arguments ??= new List<string>();
+            string gateError;
+            if (!DebugMutationAccess.EnsureAllowed(out gateError)) {
+                return gateError;
+            }
+            TownSmithyCampaignBehavior? smithy = TownSmithyCampaignBehavior.Current();
+            if (smithy == null) {
+                return "No active campaign.";
+            }
+            int count = smithy.ReadOutputStock(WarAndEconomy.Equipment.Individual.FirstChainProfile.TestSwordItemId);
+            if (arguments.Count >= 1 && (!int.TryParse(arguments[0], out count) || count <= 0)) {
+                return "Invalid count: " + arguments[0];
+            }
+            long requestId = smithy.NextCollectRequestId();
+            ItemTransferResult result = smithy.CollectOutput(WarAndEconomy.Economy.FirstChain.SmithyCollectFlow.OutputKey,
+                count, requestId, out string error);
+            return "Collect " + result + ": " + (error.Length > 0 ? error : count + " moved.") + "\n"
+                + smithy.Describe();
         }
 
         /// <summary>Lists the iron-producing villages with their trade state.</summary>

@@ -4,6 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameState;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;
 using TaleWorlds.Core;
@@ -11,7 +15,10 @@ using TaleWorlds.Library;
 using TaleWorlds.ModuleManager;
 using TaleWorlds.ObjectSystem;
 using TaleWorlds.SaveSystem;
+using TaleWorlds.MountAndBlade;
+using WarAndEconomy.Equipment;
 using WarAndEconomy.Equipment.Individual;
+using WarAndEconomy.Items;
 
 namespace WarAndEconomy.Economy.FirstChain {
     /// <summary>Persists and validates the test smithy state of the first economic chain.</summary>
@@ -57,9 +64,16 @@ namespace WarAndEconomy.Economy.FirstChain {
             return campaign != null ? campaign.GetCampaignBehavior<TownSmithyCampaignBehavior>() : null;
         }
 
-        /// <summary>Registers the hourly production tick after the loaded world is consistent.</summary>
+        /// <summary>Registers the hourly production tick and the town menu entries.</summary>
         public override void RegisterEvents() {
             CampaignEvents.HourlyTickEvent.AddNonSerializedListener(this, OnHourlyTick);
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+        }
+
+        /// <summary>Registers the smithy town menu entries once per launched session.</summary>
+        /// <param name="starter">The campaign game starter of the launched session.</param>
+        private static void OnSessionLaunched(CampaignGameStarter starter) {
+            SmithyMenuBootstrapper.Register(starter);
         }
 
         /// <summary>Runs at most one completion and one start per tick, in the fixed order.</summary>
@@ -295,6 +309,186 @@ namespace WarAndEconomy.Economy.FirstChain {
                 }
             }
             return 0;
+        }
+
+        /// <summary>Reads the available count of one item in the output stock.</summary>
+        /// <param name="itemId">The stable item string ID.</param>
+        /// <returns>The available count; zero when absent.</returns>
+        internal int ReadOutputStock(string itemId) {
+            return CountIn(_outputStock, itemId);
+        }
+
+        /// <summary>The persisted output stock entries for the collection preview.</summary>
+        internal IReadOnlyList<SmithyStockEntry> OutputStockEntries => _outputStock;
+
+        /// <summary>Checks whether one settlement is the smithy town.</summary>
+        /// <param name="settlement">The settlement to check.</param>
+        /// <returns>True when the settlement is the active smithy town.</returns>
+        internal bool IsTownSettlement(Settlement? settlement) {
+            if (settlement == null) {
+                return false;
+            }
+            Town? town = FindTownBySettlement(settlement);
+            return town != null && string.Equals(town.StringId, _townId, StringComparison.Ordinal);
+        }
+
+        /// <summary>Checks whether the smithy town belongs to the player clan.</summary>
+        /// <returns>True when the town owner is the player clan.</returns>
+        internal bool TownOwnedByPlayerClan() {
+            Town? town = FindTown(_townId);
+            Clan? playerClan = Clan.PlayerClan;
+            return town != null && playerClan != null && town.OwnerClan == playerClan;
+        }
+
+        /// <summary>Allocates the next collect request ID.</summary>
+        /// <returns>The fresh request ID.</returns>
+        internal long NextCollectRequestId() {
+            _nextCollectRequestId++;
+            return _nextCollectRequestId;
+        }
+
+        /// <summary>Checks whether a collect request already transferred its items.</summary>
+        /// <param name="requestId">The request ID to check.</param>
+        /// <returns>True when the request was applied; a repeat adds nothing.</returns>
+        internal bool IsCollectApplied(long requestId) {
+            return _appliedCollectRequests.Contains(requestId);
+        }
+
+        private long _nextCollectRequestId;
+        private readonly HashSet<long> _appliedCollectRequests = new();
+
+        /// <summary>Transfers one exact output pair to the main party through the shared transfer.</summary>
+        /// <param name="key">The exact item/modifier pair to collect.</param>
+        /// <param name="count">The positive count to move.</param>
+        /// <param name="requestId">The unique request ID; a repeated ID never transfers twice.</param>
+        /// <param name="error">The refusal or failure diagnostic.</param>
+        /// <returns>The transfer outcome category.</returns>
+        /// <remarks>
+        /// Plan §15.6: every precondition refuses before the first change, and the transfer is
+        /// verified and compensated on both sides as one operation.
+        /// </remarks>
+        internal ItemTransferResult CollectOutput(ItemStackKey key, int count, long requestId, out string error) {
+            error = "";
+            if (IsCollectApplied(requestId)) {
+                return ItemTransferResult.Rejected;
+            }
+            MobileParty? party = MobileParty.MainParty;
+            Settlement? current = party?.CurrentSettlement;
+            string reason = SmithyCollectRules.Validate(IsActive, IsTownSettlement(current),
+                TownOwnedByPlayerClan(), ScreenFree(), ReadOutputStock(key.ItemId), count);
+            if (reason.Length > 0) {
+                error = reason;
+                return ItemTransferResult.Rejected;
+            }
+            if (party == null) {
+                error = "No active main party.";
+                return ItemTransferResult.Rejected;
+            }
+            ItemObject? item = FindItem(key.ItemId);
+            if (item == null) {
+                error = "The collected item is not loaded.";
+                return ItemTransferResult.Rejected;
+            }
+            var sourceStacks = new List<InventoryStack>();
+            foreach (SmithyStockEntry entry in _outputStock) {
+                if (entry.Count > 0) {
+                    sourceStacks.Add(new InventoryStack(ItemStackKey.Create(entry.ItemId, ""), entry.Count,
+                        false, sourceStacks.Count));
+                }
+            }
+            InventorySnapshot source;
+            InventorySnapshot destination;
+            try {
+                source = InventorySnapshot.FromStacks(sourceStacks);
+                destination = InventorySnapshot.FromStacks(BuildPartyStacks(party));
+            }
+            catch (ArgumentException exception) {
+                error = "The inventory snapshots are inconsistent: " + exception.Message;
+                return ItemTransferResult.Rejected;
+            }
+            if (!ItemTransfer.TryPlan(source, destination, key, count,
+                out ItemTransferPlan? plan, out error) || plan == null) {
+                return ItemTransferResult.Rejected;
+            }
+            EquipmentElement pair = BuildElement(key, item);
+            ItemTransferResult result = ItemTransfer.Apply(plan,
+                (side, pairKey) => side == ItemTransferSide.Source
+                    ? CountIn(_outputStock, pairKey.ItemId)
+                    : EquipmentPrototypeCampaignBehavior.Count(party.Party.ItemRoster, pair),
+                (side, pairKey, delta) => {
+                    if (side == ItemTransferSide.Source) {
+                        ChangeIn(_outputStock, pairKey.ItemId, delta);
+                    }
+                    else {
+                        party.Party.ItemRoster.AddToCounts(pair, delta);
+                    }
+                },
+                out error);
+            if (result == ItemTransferResult.Success) {
+                _appliedCollectRequests.Add(requestId);
+            }
+            return result;
+        }
+
+        /// <summary>Checks that no mission, battle, encounter, or non-map screen is active.</summary>
+        private static bool ScreenFree() {
+            Game? game = Game.Current;
+            MobileParty? party = MobileParty.MainParty;
+            return game != null && party != null && Mission.Current == null && party.MapEvent == null
+                && PlayerEncounter.Current == null && game.GameStateManager.ActiveState is MapState;
+        }
+
+        /// <summary>Builds the party inventory stacks with lock state for the snapshot.</summary>
+        private static List<InventoryStack> BuildPartyStacks(MobileParty party) {
+            var stacks = new List<InventoryStack>();
+            var locks = new HashSet<string>(StringComparer.Ordinal);
+            Campaign? campaign = Campaign.Current;
+            IViewDataTracker? tracker = campaign?.GetCampaignBehavior<IViewDataTracker>();
+            if (tracker?.GetInventoryLocks() != null) {
+                foreach (string lockId in tracker.GetInventoryLocks()) {
+                    locks.Add(lockId);
+                }
+            }
+            foreach (ItemRosterElement entry in party.Party.ItemRoster) {
+                EquipmentElement element = entry.EquipmentElement;
+                ItemObject? item = element.Item;
+                if (item == null || entry.Amount <= 0) {
+                    continue;
+                }
+                ItemModifier? modifier = element.ItemModifier;
+                string modifierId = modifier != null && !string.IsNullOrEmpty(modifier.StringId)
+                    && !string.Equals(modifier.StringId, "none", StringComparison.Ordinal)
+                    ? modifier.StringId : "";
+                ItemStackKey key = ItemStackKey.Create(item.StringId, modifierId);
+                if (stacks.Exists(stack => stack.Key == key)) {
+                    continue;
+                }
+                stacks.Add(new InventoryStack(key, entry.Amount, locks.Contains(item.StringId + modifierId),
+                    stacks.Count));
+            }
+            return stacks;
+        }
+
+        /// <summary>Builds the live element of one exact key from the loaded item.</summary>
+        private static EquipmentElement BuildElement(ItemStackKey key, ItemObject item) {
+            if (key.ModifierId.Length == 0) {
+                return new EquipmentElement(item);
+            }
+            Game? game = Game.Current;
+            ItemModifier? modifier = game?.ObjectManager?.GetObject<ItemModifier>(key.ModifierId);
+            return modifier != null ? new EquipmentElement(item, modifier) : new EquipmentElement(item);
+        }
+
+        /// <summary>Finds one loaded item by its stable string ID.</summary>
+        private static ItemObject? FindItem(string itemId) {
+            Game? game = Game.Current;
+            return game?.ObjectManager != null ? game.ObjectManager.GetObject<ItemObject>(itemId) : null;
+        }
+
+        /// <summary>Describes the smithy town for the collection summary.</summary>
+        /// <returns>The town string ID or the empty token.</returns>
+        internal string DescribeTown() {
+            return Display(_townId);
         }
 
         /// <summary>Checks whether one town is the active receiver of the chain.</summary>
@@ -600,6 +794,25 @@ namespace WarAndEconomy.Economy.FirstChain {
             }
             foreach (Town town in towns) {
                 if (town != null && string.Equals(town.StringId, townId, StringComparison.Ordinal)) {
+                    return town;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Finds the town fief behind one settlement reference.</summary>
+        /// <param name="settlement">The settlement to resolve, or null.</param>
+        /// <returns>The town whose settlement matches; null for villages and castles.</returns>
+        private static Town? FindTownBySettlement(Settlement? settlement) {
+            if (settlement == null) {
+                return null;
+            }
+            MBReadOnlyList<Town>? towns = Town.AllTowns;
+            if (towns == null) {
+                return null;
+            }
+            foreach (Town town in towns) {
+                if (town != null && town.Settlement == settlement) {
                     return town;
                 }
             }

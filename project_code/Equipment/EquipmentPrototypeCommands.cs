@@ -26,6 +26,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.setup_smithy <townStringId> [recipeId] (requires wae.debug on; sets up the test smithy in one town)\n"
                 + "wae.setup_supply <villageStringId> <townStringId> [quota] (requires wae.debug on; assigns the iron supply)\n"
                 + "wae.disable_supply (requires wae.debug on; stops new supply reservations)\n"
+                + "wae.collect [count] (requires wae.debug on; collects smithy outputs into the party)\n"
                 + "wae.chain_candidates (read-only iron-producing village candidates)\n"
                 + "wae.chain_status (read-only first-chain registry, smithy, and supply report)\n"
                 + "wae.upgrade_preview [count] [variantIndex] (read-only first-upgrade preview)\n"
