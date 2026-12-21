@@ -4,6 +4,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using WarAndEconomy.Equipment;
+using WarAndEconomy.Equipment.Individual;
 
 namespace WarAndEconomy {
     /// <summary>
@@ -16,6 +17,7 @@ namespace WarAndEconomy {
             if (game.GameType is Campaign && gameStarter is CampaignGameStarter campaignStarter) {
                 campaignStarter.AddBehavior(new EquipmentPrototypeCampaignBehavior());
                 campaignStarter.AddBehavior(new EquipmentBattleCampaignBehavior());
+                campaignStarter.AddBehavior(new IndividualEquipmentCampaignBehavior());
             }
         }
 

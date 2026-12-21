@@ -21,6 +21,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
                 + "wae.equipment_settings (read-only MCM availability; loot share is now survivors-based)\n"
                 + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
+                + "wae.individual_registry (read-only individual equipment registry and its load phase)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
                 + "Example syntax: wae.setup_equipment troop_id sword_a none sword_b modifier_id\n"
                 + "Replace example IDs with actual values from wae.equipment_inventory. No troops or items are created.";
@@ -32,8 +33,13 @@ namespace WarAndEconomy.Equipment {
             if (arguments.Count != 1 || (arguments[0] != "on" && arguments[0] != "off")) {
                 return "Usage: wae.debug on|off";
             }
+            string result = WarAndEconomy.Diagnostics.DebugMutationAccess.Set(arguments[0] == "on");
             EquipmentPrototypeCampaignBehavior? behavior = GetBehavior();
-            return behavior != null ? behavior.SetDebug(arguments[0] == "on") : "No active prototype campaign behavior.";
+            if (behavior != null && arguments[0] == "off") {
+                // The legacy gate stays in sync so either command can close both modes at once.
+                behavior.SetDebug(false);
+            }
+            return result;
         }
 
         /// <summary>Lists the live inventory without enabling debug mode or changing campaign state.</summary>

@@ -32,7 +32,6 @@ namespace WarAndEconomy.Equipment {
         private int _firstBaseline;
         private int _secondBaseline;
         private string _fault = "";
-        private bool _debugEnabled;
         private bool _isMutating;
 
         /// <summary>Registers no automatic campaign mutations for the preparation-only milestone.</summary>
@@ -55,7 +54,7 @@ namespace WarAndEconomy.Equipment {
             Sync(dataStore, "second_inventory_baseline", ref _secondBaseline, ref found);
             Sync(dataStore, "fault", ref _fault, ref found);
             if (dataStore.IsLoading) {
-                _debugEnabled = false;
+                WarAndEconomy.Diagnostics.DebugMutationAccess.Reset();
                 if ((found != 0 && found != 13) || _schema != CurrentSchema
                     || _phase < Empty || _phase > Returned
                     || (_phase != Empty && (!ReferencesAreValid() || _firstBaseline < 1 || _secondBaseline < 1))
@@ -77,13 +76,10 @@ namespace WarAndEconomy.Equipment {
             }
         }
 
-        /// <summary>Enables mutations explicitly for this campaign session; the flag is never saved.</summary>
+        /// <summary>Explicitly enables mutations for this campaign session; the flag is never saved.</summary>
+        /// <remarks>Delegates to the shared debug gate so all MOD modes share one switch.</remarks>
         internal string SetDebug(bool enabled) {
-            if (enabled && (Game.Current == null || !Game.Current.CheatMode)) {
-                return "Enable the game's cheat mode before enabling prototype debug mutations.";
-            }
-            _debugEnabled = enabled;
-            return enabled ? "Prototype debug ON for this session. Use a disposable test save." : "Prototype debug OFF.";
+            return WarAndEconomy.Diagnostics.DebugMutationAccess.Set(enabled);
         }
 
         /// <summary>Returns available exact sword keys and ordinary foot troop counts without changing data.</summary>
@@ -223,7 +219,7 @@ namespace WarAndEconomy.Equipment {
 
         /// <summary>Reports stored ownership and snapshot balances; inventory changes are not automatically repaired.</summary>
         internal string Describe() {
-            var text = new StringBuilder($"schema={_schema}; phase={_phase} (0=empty, 1=reserved, 2=returned, 3=recovery); debug={_debugEnabled}\n");
+            var text = new StringBuilder($"schema={_schema}; phase={_phase} (0=empty, 1=reserved, 2=returned, 3=recovery); debug={WarAndEconomy.Diagnostics.DebugMutationAccess.IsEnabled}\n");
             text.AppendLine("Fixed two-soldier prototype. Combat requires explicit opt-in; upgrades are not integrated.");
             if (_phase == Empty) {
                 return text.Append("No prototype scenario.").ToString();
@@ -272,12 +268,15 @@ namespace WarAndEconomy.Equipment {
             return text.ToString();
         }
 
+        /// <summary>True when this campaign already holds a legacy reservation, a returned pair, or a fault.</summary>
+        internal bool HasCommitment => _phase != Empty || !string.IsNullOrEmpty(_fault);
+
         /// <summary>Checks debug mode and requires an idle campaign map to avoid temporary screen inventories.</summary>
         internal bool CanMutate(out MobileParty? party, out string error) {
             party = MobileParty.MainParty;
             error = "";
             Game? game = Game.Current;
-            if (!_debugEnabled || game == null || !game.CheatMode) {
+            if (!WarAndEconomy.Diagnostics.DebugMutationAccess.IsEnabled || game == null || !game.CheatMode) {
                 error = "Enable cheat mode and run wae.debug on explicitly first.";
             }
             else if (_isMutating) {
