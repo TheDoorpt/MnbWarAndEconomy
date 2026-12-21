@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
@@ -90,6 +91,83 @@ namespace WarAndEconomy.Equipment.Individual {
                 }
             }
             return behavior.ActivateProfile(FirstChainProfile.Id);
+        }
+
+        /// <summary>Builds and prints the first-upgrade preview without changing campaign data.</summary>
+        /// <param name="arguments">Optional count and variant index; defaults are 1 and 0.</param>
+        /// <returns>The preview details or the structured refusal reason.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("upgrade_preview", "wae")]
+        public static string UpgradePreview(List<string> arguments) {
+            if (!TryReadUpgradeArguments(arguments, out int count, out int variantIndex, out string error)) {
+                return error;
+            }
+            if (!TroopUpgradeService.TryPlan(count, variantIndex, out TroopUpgradePreview? preview, out error)) {
+                return "Upgrade preview refused: " + error;
+            }
+            if (preview == null) {
+                return "Upgrade preview refused: no result.";
+            }
+            var text = new StringBuilder($"count={preview.Count}; unitPrice={preview.UnitPrice}; "
+                + $"totalPrice={preview.TotalPrice}; variant={preview.Snapshot.VariantSignature}\n");
+            foreach (SoldierAllocationPlan plan in preview.Plans) {
+                text.Append("soldier ").Append(plan.SoldierId).Append(": keep=").Append(plan.Keep.Count)
+                    .Append(" take=").Append(plan.Take.Count).Append(" return=").Append(plan.ReturnItems.Count);
+                foreach (SlotAssignment take in plan.Take) {
+                    text.Append(" [").Append(take.SlotIndex).Append("=").Append(take.Key.ToLockString()).Append(']');
+                }
+                text.AppendLine();
+            }
+            text.AppendLine("Experience: not required for the first upgrade. Money is charged once at commit.");
+            return text.ToString();
+        }
+
+        /// <summary>Re-plans and commits one first upgrade; the console path requires the debug gate.</summary>
+        /// <param name="arguments">Optional count and variant index; defaults are 1 and 0.</param>
+        /// <returns>The commit outcome and diagnostic.</returns>
+        /// <remarks>
+        /// The commit re-reads and re-verifies everything itself (plan §8.2); this console path
+        /// exists for controlled testing, while the normal player flow uses the upgrade menu.
+        /// </remarks>
+        [CommandLineFunctionality.CommandLineArgumentFunction("upgrade_apply", "wae")]
+        public static string UpgradeApply(List<string> arguments) {
+            if (!TryReadUpgradeArguments(arguments, out int count, out int variantIndex, out string error)) {
+                return error;
+            }
+            string gateError;
+            if (!WarAndEconomy.Diagnostics.DebugMutationAccess.EnsureAllowed(out gateError)) {
+                return gateError;
+            }
+            if (!TroopUpgradeService.TryPlan(count, variantIndex, out TroopUpgradePreview? preview, out error)) {
+                return "Upgrade refused: " + error;
+            }
+            if (preview == null) {
+                return "Upgrade refused: no result.";
+            }
+            TroopUpgradeCommitResult result = TroopUpgradeService.Commit(preview, out error);
+            return result + ": " + (error.Length > 0 ? error : "upgrade committed.") + "\n"
+                + (GetBehavior()?.Describe() ?? "");
+        }
+
+        /// <summary>Reads the optional count and variant index of the upgrade commands.</summary>
+        private static bool TryReadUpgradeArguments(List<string>? arguments, out int count, out int variantIndex,
+            out string error) {
+            count = 1;
+            variantIndex = 0;
+            error = "";
+            arguments ??= new List<string>();
+            if (arguments.Count > 2) {
+                error = "Usage: wae.upgrade_preview|wae.upgrade_apply [count] [variantIndex]";
+                return false;
+            }
+            if (arguments.Count >= 1 && !int.TryParse(arguments[0], out count)) {
+                error = "Invalid count: " + arguments[0];
+                return false;
+            }
+            if (arguments.Count == 2 && !int.TryParse(arguments[1], out variantIndex)) {
+                error = "Invalid variant index: " + arguments[1];
+                return false;
+            }
+            return true;
         }
 
         /// <summary>Reads the persisted individual registry of the current campaign.</summary>

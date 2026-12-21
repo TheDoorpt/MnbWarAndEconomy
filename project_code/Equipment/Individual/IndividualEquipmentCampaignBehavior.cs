@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.Core;
+using WarAndEconomy.Items;
 
 namespace WarAndEconomy.Equipment.Individual {
     /// <summary>Owns the persisted individual-equipment registry and its save contract.</summary>
@@ -32,6 +34,33 @@ namespace WarAndEconomy.Equipment.Individual {
         /// <summary>True when the first-chain profile is activated in this campaign.</summary>
         internal bool IsProfileActive => _loadPhase == IndividualStatePhase.Valid
             && string.Equals(_scenarioId, FirstChainProfile.Id, StringComparison.Ordinal);
+
+        /// <summary>The current registry revision for preview bindings.</summary>
+        internal long Revision => _revision;
+
+        /// <summary>The candidate operation ID for the next commit; the revision plus one.</summary>
+        internal long NextOperationId => _revision + 1;
+
+        /// <summary>The persisted records for read-only service assembly.</summary>
+        internal IReadOnlyList<IndividualSoldierRecord> Records => _records;
+
+        /// <summary>Reads the live worn elements of one record by their exact stack keys.</summary>
+        /// <param name="soldierId">The persistent record ID.</param>
+        /// <returns>The worn element map; empty for an unequipped or missing record.</returns>
+        internal IReadOnlyDictionary<ItemStackKey, EquipmentElement> GetWornElements(int soldierId) {
+            var elements = new Dictionary<ItemStackKey, EquipmentElement>();
+            foreach (IndividualSoldierRecord record in _records) {
+                if (record.SoldierId != soldierId || record.Slots == null) {
+                    continue;
+                }
+                foreach (PersonalEquipmentSlot slot in record.Slots) {
+                    if (slot.Element.Item != null) {
+                        elements[ItemStackKey.Create(slot.ItemId, slot.ModifierId)] = slot.Element;
+                    }
+                }
+            }
+            return elements;
+        }
 
         /// <summary>True when the registry holds records, a fault, or a pending battle marker.</summary>
         internal bool HasCommitment => _loadPhase != IndividualStatePhase.Disabled || _records.Count > 0
@@ -205,6 +234,75 @@ namespace WarAndEconomy.Equipment.Individual {
                 Fault("RecruitmentInterrupted: the world changed during the failed recruitment call. "
                     + "Load the original test save.");
             }
+        }
+
+        /// <summary>Checks whether an operation ID was already finalized in the registry.</summary>
+        /// <param name="operationId">The operation ID to look for.</param>
+        /// <returns>True when any record carries this ID as its last mutation.</returns>
+        internal bool IsOperationApplied(long operationId) {
+            foreach (IndividualSoldierRecord record in _records) {
+                if (record.LastMutationId == operationId) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Applies one finalized upgrade to the records and returns replaced items.</summary>
+        /// <param name="plans">The per-soldier keep/take/return plans in stable order.</param>
+        /// <param name="operationId">The operation ID that marks these plans as applied.</param>
+        /// <param name="elements">The live elements of the taken stacks, captured before removal.</param>
+        /// <exception cref="InvalidOperationException">Thrown when a record, slot, or element is missing; the commit treats it as uncertain.</exception>
+        /// <remarks>
+        /// Returns are added back to the party inventory by the caller through the same item
+        /// operations; this method only fixes the registry slots and the operation marker.
+        /// </remarks>
+        internal void ApplyUpgrade(IReadOnlyList<SoldierAllocationPlan> plans, long operationId,
+            IReadOnlyDictionary<ItemStackKey, EquipmentElement> elements) {
+            foreach (SoldierAllocationPlan plan in plans) {
+                IndividualSoldierRecord? record = null;
+                foreach (IndividualSoldierRecord candidate in _records) {
+                    if (candidate.SoldierId == plan.SoldierId) {
+                        record = candidate;
+                        break;
+                    }
+                }
+                if (record == null) {
+                    throw new InvalidOperationException("Missing soldier record " + plan.SoldierId + ".");
+                }
+                record.Slots ??= new List<PersonalEquipmentSlot>();
+                foreach (ItemStackKey key in plan.ReturnItems) {
+                    record.Slots.RemoveAll(slot => SlotKey(slot) == key);
+                }
+                foreach (SlotAssignment take in plan.Take) {
+                    if (!elements.TryGetValue(take.Key, out EquipmentElement element) || element.Item == null) {
+                        throw new InvalidOperationException("Missing taken element " + take.Key.ToLockString() + ".");
+                    }
+                    record.Slots.RemoveAll(slot => slot.SlotIndex == take.SlotIndex);
+                    record.Slots.Add(new PersonalEquipmentSlot(take.SlotIndex, element,
+                        take.Key.ItemId, take.Key.ModifierId));
+                }
+                foreach (SlotAssignment keep in plan.Keep) {
+                    bool found = false;
+                    foreach (PersonalEquipmentSlot slot in record.Slots) {
+                        if (slot.SlotIndex == keep.SlotIndex && SlotKey(slot) == keep.Key) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        throw new InvalidOperationException("Missing kept slot " + keep.SlotIndex
+                            + " for soldier " + plan.SoldierId + ".");
+                    }
+                }
+                record.LastMutationId = operationId;
+            }
+            _revision = operationId;
+        }
+
+        /// <summary>Reads the exact stack key of one saved slot with normalized control IDs.</summary>
+        private static ItemStackKey SlotKey(PersonalEquipmentSlot slot) {
+            return ItemStackKey.Create(slot.ItemId, slot.ModifierId);
         }
 
         /// <summary>Reports the registry state and any blocking fault without changing data.</summary>
