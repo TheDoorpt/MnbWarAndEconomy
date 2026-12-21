@@ -21,6 +21,7 @@ namespace WarAndEconomy {
                 campaignStarter.AddBehavior(new IndividualEquipmentCampaignBehavior());
                 campaignStarter.AddBehavior(new IndividualBattleCoordinator());
                 campaignStarter.AddBehavior(new TownSmithyCampaignBehavior());
+                campaignStarter.AddBehavior(new VillagerSupplyCampaignBehavior());
                 // R3 §4: the type must exist before the settlement XML deserialization.
                 SmithyBuildingTypes.EnsureRegistered();
             }

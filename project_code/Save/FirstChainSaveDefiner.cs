@@ -39,6 +39,7 @@ namespace WarAndEconomy.Save {
         protected override void DefineStructTypes() {
             AddStructDefinition(typeof(IndividualStateRecord), 1, null);
             AddStructDefinition(typeof(SmithyStateRecord), 2, null);
+            AddStructDefinition(typeof(SupplyStateRecord), 3, null);
         }
 
         /// <summary>Registers the soldier-state enum by its stable member names.</summary>
@@ -46,6 +47,7 @@ namespace WarAndEconomy.Save {
         protected override void DefineEnumTypes() {
             AddEnumDefinition(typeof(IndividualSoldierState), 21, null);
             AddEnumDefinition(typeof(SmithyPhase), 22, null);
+            AddEnumDefinition(typeof(SupplyPhase), 23, null);
         }
 
         /// <summary>Registers the flat containers used inside behavior records.</summary>

@@ -62,7 +62,68 @@ namespace WarAndEconomy.Economy {
             else {
                 text.AppendLine("Smithy: no active campaign.");
             }
+            VillagerSupplyCampaignBehavior? supply = VillagerSupplyCampaignBehavior.Current();
+            if (supply != null) {
+                text.AppendLine(supply.Describe());
+            }
+            else {
+                text.AppendLine("Supply: no active campaign.");
+            }
             return text.ToString();
+        }
+
+        /// <summary>Validates and applies the supply assignment for one village and town.</summary>
+        /// <param name="arguments">Village string ID, town string ID, and optional quota (default 1).</param>
+        /// <returns>The validation and setup outcome plus the supply report.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("setup_supply", "wae")]
+        public static string SetupSupply(List<string> arguments) {
+            arguments ??= new List<string>();
+            if (arguments.Count < 2 || arguments.Count > 3) {
+                return "Usage: wae.setup_supply <villageStringId> <townStringId> [quota]";
+            }
+            int quota = 1;
+            if (arguments.Count == 3 && !int.TryParse(arguments[2], out quota)) {
+                return "Invalid quota: " + arguments[2];
+            }
+            string gateError;
+            if (!DebugMutationAccess.EnsureAllowed(out gateError)) {
+                return gateError;
+            }
+            VillagerSupplyCampaignBehavior? behavior = VillagerSupplyCampaignBehavior.Current();
+            if (behavior == null) {
+                return "No active campaign.";
+            }
+            string refusal = behavior.ValidateSetup(arguments[0], arguments[1], quota);
+            if (refusal.Length > 0) {
+                return "Supply setup refused: " + refusal;
+            }
+            string failure = behavior.ApplySetup(arguments[0], arguments[1], quota);
+            if (failure.Length > 0) {
+                return "Supply setup failed: " + failure;
+            }
+            return "Supply assignment applied; it waits for the next native villager loading.\n" + behavior.Describe();
+        }
+
+        /// <summary>Lists the iron-producing villages with their trade state.</summary>
+        /// <param name="arguments">Unused.</param>
+        /// <returns>The read-only candidate report.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("chain_candidates", "wae")]
+        public static string ChainCandidates(List<string>? arguments) {
+            VillagerSupplyCampaignBehavior? behavior = VillagerSupplyCampaignBehavior.Current();
+            return behavior?.DescribeCandidates() ?? "No active campaign.";
+        }
+
+        /// <summary>Disables new supply reservations following the availability policy.</summary>
+        /// <param name="arguments">Unused.</param>
+        /// <returns>What the disabling did to the current state.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("disable_supply", "wae")]
+        public static string DisableSupply(List<string>? arguments) {
+            string gateError;
+            if (!DebugMutationAccess.EnsureAllowed(out gateError)) {
+                return gateError;
+            }
+            VillagerSupplyCampaignBehavior? behavior = VillagerSupplyCampaignBehavior.Current();
+            return behavior?.Disable() ?? "No active campaign.";
         }
 
         /// <summary>Resolves the current campaign registry behavior.</summary>

@@ -196,6 +196,53 @@ namespace WarAndEconomy.Economy.FirstChain {
                 && string.Equals(town.StringId, _townId, StringComparison.Ordinal);
         }
 
+        /// <summary>Adds delivered items to the smithy input stock.</summary>
+        /// <param name="itemId">The stable item string ID.</param>
+        /// <param name="count">The positive delivered count.</param>
+        /// <returns>An empty string on success; otherwise the refusal reason.</returns>
+        /// <remarks>
+        /// Plan §14.4 step 6: the transfer adds exactly what it removed from the carrier; the
+        /// caller verifies both sides before confirming the delivery.
+        /// </remarks>
+        internal string AddInputStock(string itemId, int count) {
+            if (!IsActive) {
+                return "The smithy is not active or has a fault.";
+            }
+            if (count <= 0) {
+                return "The delivered count must be positive.";
+            }
+            if (!ItemExists(itemId)) {
+                return "The delivered item '" + itemId + "' is not loaded.";
+            }
+            foreach (SmithyStockEntry entry in _inputStock) {
+                if (string.Equals(entry.ItemId, itemId, StringComparison.Ordinal)) {
+                    entry.Count += count;
+                    return "";
+                }
+            }
+            _inputStock.Add(new SmithyStockEntry(itemId, count));
+            return "";
+        }
+
+        /// <summary>Reads the available count of one item in the input stock.</summary>
+        /// <param name="itemId">The stable item string ID.</param>
+        /// <returns>The available count; zero when absent.</returns>
+        internal int ReadInputStock(string itemId) {
+            foreach (SmithyStockEntry entry in _inputStock) {
+                if (string.Equals(entry.ItemId, itemId, StringComparison.Ordinal)) {
+                    return entry.Count;
+                }
+            }
+            return 0;
+        }
+
+        /// <summary>Checks whether one town is the active receiver of the chain.</summary>
+        /// <param name="townId">The town string ID to check.</param>
+        /// <returns>True when the smithy is active in this town and healthy.</returns>
+        internal bool IsReceiverTown(string townId) {
+            return IsActive && string.Equals(_townId, townId, StringComparison.Ordinal);
+        }
+
         /// <summary>Validates the whole setup without changing any state (plan §18 P6).</summary>
         /// <param name="townId">The requested town string ID.</param>
         /// <param name="recipeId">The requested recipe ID; empty selects the only bound recipe.</param>
