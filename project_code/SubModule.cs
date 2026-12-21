@@ -3,6 +3,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using WarAndEconomy.Economy.FirstChain;
 using WarAndEconomy.Equipment;
 using WarAndEconomy.Equipment.Individual;
 
@@ -19,6 +20,9 @@ namespace WarAndEconomy {
                 campaignStarter.AddBehavior(new EquipmentBattleCampaignBehavior());
                 campaignStarter.AddBehavior(new IndividualEquipmentCampaignBehavior());
                 campaignStarter.AddBehavior(new IndividualBattleCoordinator());
+                campaignStarter.AddBehavior(new TownSmithyCampaignBehavior());
+                // R3 §4: the type must exist before the settlement XML deserialization.
+                SmithyBuildingTypes.EnsureRegistered();
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.SaveSystem;
+using WarAndEconomy.Economy.FirstChain;
 using WarAndEconomy.Equipment.Individual;
 
 namespace WarAndEconomy.Save {
@@ -30,18 +31,21 @@ namespace WarAndEconomy.Save {
         protected override void DefineClassTypes() {
             AddClassDefinition(typeof(IndividualSoldierRecord), 6, null);
             AddClassDefinition(typeof(PersonalEquipmentSlot), 7, null);
+            AddClassDefinition(typeof(SmithyStockEntry), 8, null);
         }
 
         /// <summary>Registers the flat struct that carries the persisted registry state.</summary>
         /// <param name="context">The definition context supplied by the engine.</param>
         protected override void DefineStructTypes() {
             AddStructDefinition(typeof(IndividualStateRecord), 1, null);
+            AddStructDefinition(typeof(SmithyStateRecord), 2, null);
         }
 
         /// <summary>Registers the soldier-state enum by its stable member names.</summary>
         /// <param name="context">The definition context supplied by the engine.</param>
         protected override void DefineEnumTypes() {
             AddEnumDefinition(typeof(IndividualSoldierState), 21, null);
+            AddEnumDefinition(typeof(SmithyPhase), 22, null);
         }
 
         /// <summary>Registers the flat containers used inside behavior records.</summary>
@@ -49,6 +53,7 @@ namespace WarAndEconomy.Save {
         protected override void DefineContainerDefinitions() {
             ConstructContainerDefinition(typeof(List<IndividualSoldierRecord>));
             ConstructContainerDefinition(typeof(List<PersonalEquipmentSlot>));
+            ConstructContainerDefinition(typeof(List<SmithyStockEntry>));
         }
     }
 }

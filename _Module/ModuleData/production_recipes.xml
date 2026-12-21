@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The mod production-recipe schema of the first economic chain (plan §13.2).
+  This is a WarAndEconomy-owned format, not a game recipe file; the game does not
+  load it, TownSmithyCampaignBehavior reads it from the module directory once.
+-->
+<ProductionRecipes schemaVersion="1">
+  <Recipe id="wae_iron_to_test_sword"
+          buildingTypeId="wae_town_smithy"
+          minimumBuildingLevel="1"
+          durationDays="1">
+    <Inputs>
+      <Item id="iron" count="1" />
+    </Inputs>
+    <Outputs>
+      <Item id="simple_sabre_sword_t2" count="1" />
+    </Outputs>
+  </Recipe>
+</ProductionRecipes>

@@ -1,0 +1,435 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Settlements.Buildings;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.ModuleManager;
+using TaleWorlds.ObjectSystem;
+using TaleWorlds.SaveSystem;
+using WarAndEconomy.Equipment.Individual;
+
+namespace WarAndEconomy.Economy.FirstChain {
+    /// <summary>Persists and validates the test smithy state of the first economic chain.</summary>
+    /// <remarks>
+    /// Plan §13: the setup validates before it mutates, the load verifies the saved building
+    /// without adding another one, and a running cycle keeps its own frozen snapshot. Recipe
+    /// binding reads the module XML once and never re-reads it per tick.
+    /// </remarks>
+    public sealed class TownSmithyCampaignBehavior : CampaignBehaviorBase {
+        private const int CurrentSchema = 1;
+        private const string ModuleId = "WarAndEconomy";
+        private const string RecipeFileName = "production_recipes.xml";
+
+        private int _schema = CurrentSchema;
+        private SmithyPhase _phase = SmithyPhase.Empty;
+        private string _townId = "";
+        private string _recipeId = "";
+        private readonly List<SmithyStockEntry> _inputStock = new();
+        private readonly List<SmithyStockEntry> _outputStock = new();
+        private bool _cycleActive;
+        private string _cycleRecipeId = "";
+        private int _cycleStartDay;
+        private int _cycleDurationDays;
+        private readonly List<SmithyStockEntry> _cycleInputs = new();
+        private readonly List<SmithyStockEntry> _cycleOutputs = new();
+        private string _fault = "";
+        private SmithyRecipeBinder.Result? _recipeBinding;
+        private string _recipePath = "";
+        private string _recipeSchema = "";
+
+        /// <summary>Resolves the current campaign behavior without keeping stale references.</summary>
+        /// <returns>The behavior, or null outside a campaign.</returns>
+        internal static TownSmithyCampaignBehavior? Current() {
+            Campaign? campaign = Campaign.Current;
+            return campaign != null ? campaign.GetCampaignBehavior<TownSmithyCampaignBehavior>() : null;
+        }
+
+        /// <summary>Registers no campaign events; the smithy is driven by commands and the recipe file.</summary>
+        public override void RegisterEvents() {
+        }
+
+        /// <summary>Whether the smithy is set up and healthy enough for the building filter.</summary>
+        internal bool IsActive => _phase == SmithyPhase.Active && string.IsNullOrEmpty(_fault);
+
+        /// <summary>Saves or loads the flat smithy record and validates the loaded state.</summary>
+        /// <param name="dataStore">The engine data store.</param>
+        public override void SyncData(IDataStore dataStore) {
+            SmithyStateRecord record = new() {
+                Schema = _schema,
+                Phase = _phase,
+                TownId = _townId,
+                RecipeId = _recipeId,
+                InputStock = new List<SmithyStockEntry>(_inputStock),
+                OutputStock = new List<SmithyStockEntry>(_outputStock),
+                CycleActive = _cycleActive,
+                CycleRecipeId = _cycleRecipeId,
+                CycleStartDay = _cycleStartDay,
+                CycleDurationDays = _cycleDurationDays,
+                CycleInputs = new List<SmithyStockEntry>(_cycleInputs),
+                CycleOutputs = new List<SmithyStockEntry>(_cycleOutputs),
+                Fault = _fault,
+            };
+            if (dataStore.SyncData("smithy", ref record)) {
+                if (dataStore.IsLoading) {
+                    ApplyLoaded(record);
+                }
+            }
+            else if (dataStore.IsLoading) {
+                _phase = SmithyPhase.Empty;
+                _townId = "";
+                _recipeId = "";
+                _inputStock.Clear();
+                _outputStock.Clear();
+                _cycleActive = false;
+                _cycleRecipeId = "";
+                _cycleStartDay = 0;
+                _cycleDurationDays = 0;
+                _cycleInputs.Clear();
+                _cycleOutputs.Clear();
+                _fault = "";
+            }
+        }
+
+        /// <summary>Validates a loaded record and blocks operations on inconsistency.</summary>
+        /// <param name="record">The loaded flat record.</param>
+        private void ApplyLoaded(SmithyStateRecord record) {
+            _recipeBinding = null;
+            if (record.Schema != CurrentSchema) {
+                _fault = "SmithySchema: unsupported schema " + record.Schema + ".";
+                return;
+            }
+            _schema = record.Schema;
+            _phase = record.Phase;
+            _townId = record.TownId ?? "";
+            _recipeId = record.RecipeId ?? "";
+            _inputStock.Clear();
+            if (record.InputStock != null) {
+                _inputStock.AddRange(record.InputStock);
+            }
+            _outputStock.Clear();
+            if (record.OutputStock != null) {
+                _outputStock.AddRange(record.OutputStock);
+            }
+            _cycleActive = record.CycleActive;
+            _cycleRecipeId = record.CycleRecipeId ?? "";
+            _cycleStartDay = record.CycleStartDay;
+            _cycleDurationDays = record.CycleDurationDays;
+            _cycleInputs.Clear();
+            if (record.CycleInputs != null) {
+                _cycleInputs.AddRange(record.CycleInputs);
+            }
+            _cycleOutputs.Clear();
+            if (record.CycleOutputs != null) {
+                _cycleOutputs.AddRange(record.CycleOutputs);
+            }
+            _fault = record.Fault ?? "";
+            if (!string.IsNullOrEmpty(_fault)) {
+                return;
+            }
+            if (_phase == SmithyPhase.Empty) {
+                if (_townId.Length > 0 || _recipeId.Length > 0 || _cycleActive) {
+                    _fault = "SmithyState: an empty phase cannot carry a town, a recipe, or a cycle.";
+                }
+                return;
+            }
+            if (_phase != SmithyPhase.Active || _townId.Length == 0 || _recipeId.Length == 0) {
+                _fault = "SmithyState: the active phase requires a town and a recipe.";
+                return;
+            }
+            if (_cycleActive && _cycleDurationDays <= 0) {
+                _fault = "SmithyCycle: a running cycle requires a positive frozen duration.";
+                return;
+            }
+            VerifySavedBuilding();
+            VerifyCycleSnapshot();
+        }
+
+        /// <summary>Verifies exactly one saved smithy building in the saved town (plan §13.1 step 4).</summary>
+        private void VerifySavedBuilding() {
+            Town? town = FindTown(_townId);
+            if (town == null) {
+                _fault = "SmithyTown: the saved town '" + _townId + "' is not loaded.";
+                return;
+            }
+            BuildingType? type = SmithyBuildingTypes.EnsureRegistered();
+            int matches = 0;
+            foreach (Building building in town.Buildings) {
+                if (building != null && building.BuildingType != null
+                    && building.BuildingType.StringId == SmithyBuildingTypes.SmithyTypeId) {
+                    matches++;
+                }
+            }
+            if (matches != 1) {
+                _fault = "SmithyBuilding: expected exactly one saved smithy in '" + _townId + "', found " + matches + ".";
+                return;
+            }
+            if (type == null) {
+                _fault = "SmithyType: the smithy building type is unavailable.";
+            }
+        }
+
+        /// <summary>Verifies the frozen cycle references against the loaded item catalog (plan §13.4).</summary>
+        private void VerifyCycleSnapshot() {
+            if (!_cycleActive) {
+                return;
+            }
+            foreach (SmithyStockEntry entry in _cycleInputs.Concat(_cycleOutputs)) {
+                if (!ItemExists(entry.ItemId)) {
+                    // Forbidden completion: no substitution, no automatic input return.
+                    _fault = "SmithyCycle: the item '" + entry.ItemId + "' of the running cycle no longer resolves; "
+                        + "the cycle cannot complete. Load the original test save.";
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Checks whether the building filter allows the smithy for one town.</summary>
+        /// <param name="town">The candidate town from the native filter.</param>
+        /// <returns>True only for the active phase, the selected town, and a real town.</returns>
+        internal bool IsSmithyFilterAllowed(Town? town) {
+            return IsActive && town != null && town.IsTown
+                && string.Equals(town.StringId, _townId, StringComparison.Ordinal);
+        }
+
+        /// <summary>Validates the whole setup without changing any state (plan §18 P6).</summary>
+        /// <param name="townId">The requested town string ID.</param>
+        /// <param name="recipeId">The requested recipe ID; empty selects the only bound recipe.</param>
+        /// <returns>An empty string when the setup may apply; otherwise the refusal reasons.</returns>
+        internal string ValidateSetup(string townId, string recipeId) {
+            var reasons = new List<string>();
+            if (_phase == SmithyPhase.Active) {
+                bool sameTown = string.Equals(_townId, townId, StringComparison.Ordinal);
+                bool sameRecipe = recipeId.Length == 0 || string.Equals(_recipeId, recipeId, StringComparison.Ordinal);
+                if (sameTown && sameRecipe) {
+                    return "";
+                }
+                reasons.Add("The smithy is already set up for '" + _townId + "' with recipe '" + _recipeId + "'.");
+                return string.Join("; ", reasons);
+            }
+            if (!string.IsNullOrEmpty(_fault)) {
+                reasons.Add("The smithy requires recovery: " + _fault);
+                return string.Join("; ", reasons);
+            }
+            IndividualEquipmentCampaignBehavior? registry = GetRegistry();
+            if (registry == null || !registry.IsProfileActive) {
+                reasons.Add("The first-chain profile is not active.");
+            }
+            Town? town = FindTown(townId);
+            if (town == null) {
+                reasons.Add("The town '" + townId + "' is not loaded.");
+            }
+            else if (!town.IsTown) {
+                reasons.Add("The smithy requires a real town, not a castle or village.");
+            }
+            else {
+                foreach (Building building in town.Buildings) {
+                    if (building != null && building.BuildingType != null
+                        && building.BuildingType.StringId == SmithyBuildingTypes.SmithyTypeId) {
+                        reasons.Add("The town already holds a smithy building.");
+                        break;
+                    }
+                }
+            }
+            if (SmithyBuildingTypes.EnsureRegistered() == null) {
+                reasons.Add("The smithy building type is unavailable.");
+            }
+            SmithyRecipe? recipe = ResolveRecipe(recipeId, out string recipeError);
+            if (recipe == null) {
+                reasons.Add(recipeError);
+            }
+            return string.Join("; ", reasons);
+        }
+
+        /// <summary>Applies a validated setup: adds the single building and publishes the phase.</summary>
+        /// <param name="townId">The validated town string ID.</param>
+        /// <param name="recipeId">The validated recipe ID; empty selects the only bound recipe.</param>
+        /// <returns>An empty string on success; otherwise the failure reason.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the setup was not validated first.</exception>
+        internal string ApplySetup(string townId, string recipeId) {
+            string refusal = ValidateSetup(townId, recipeId);
+            if (refusal.Length > 0) {
+                return refusal;
+            }
+            if (_phase == SmithyPhase.Active) {
+                return "";
+            }
+            Town? town = FindTown(townId);
+            BuildingType? type = SmithyBuildingTypes.EnsureRegistered();
+            SmithyRecipe? recipe = ResolveRecipe(recipeId, out _);
+            if (town == null || type == null || recipe == null) {
+                return "Setup lost a prerequisite between validation and application.";
+            }
+            Building? added = null;
+            try {
+                added = new Building(type, town, 0f, 1);
+                town.Buildings.Add(added);
+            }
+            catch (Exception exception) {
+                return "The building could not be added: " + exception.Message;
+            }
+            _phase = SmithyPhase.Active;
+            _townId = town.StringId;
+            _recipeId = recipe.RecipeId;
+            return "";
+        }
+
+        /// <summary>Reports the smithy state, the recipe binding, and any fault without changing data.</summary>
+        /// <returns>A multi-line read-only report.</returns>
+        internal string Describe() {
+            var text = new StringBuilder($"schema={_schema}; phase={_phase}; town={Display(_townId)}; "
+                + $"recipe={Display(_recipeId)}; cycleActive={_cycleActive}\n");
+            if (!string.IsNullOrEmpty(_fault)) {
+                text.AppendLine("SMITHY FAULT: " + _fault);
+            }
+            text.AppendLine("Recipe file: " + (_recipePath.Length > 0 ? _recipePath : "not read yet")
+                + "; schema=" + Display(_recipeSchema));
+            SmithyRecipeBinder.Result? binding = _recipeBinding;
+            if (binding != null) {
+                text.AppendLine("Bound recipes: " + binding.Recipes.Count + "; errors: " + binding.Errors.Count);
+                foreach (string error in binding.Errors) {
+                    text.AppendLine("  " + error);
+                }
+            }
+            text.AppendLine("Input stock: " + DescribeStock(_inputStock));
+            text.AppendLine("Output stock: " + DescribeStock(_outputStock));
+            if (_cycleActive) {
+                text.AppendLine($"Cycle '{_cycleRecipeId}': start={_cycleStartDay}, duration={_cycleDurationDays}, "
+                    + "inputs=" + DescribeStock(_cycleInputs) + ", outputs=" + DescribeStock(_cycleOutputs));
+            }
+            return text.ToString();
+        }
+
+        /// <summary>Reads and binds the module recipe XML once, caching the whole result.</summary>
+        /// <returns>The bound recipe set; empty when the file or binding failed.</returns>
+        /// <remarks>
+        /// Plan §13.3: the file is found in the module directory, numbers parse independently of
+        /// the OS culture, and only a whole validated set is published.
+        /// </remarks>
+        internal SmithyRecipeBinder.Result GetRecipes() {
+            if (_recipeBinding != null) {
+                return _recipeBinding;
+            }
+            _recipeBinding = BindRecipes(out _recipePath, out _recipeSchema);
+            return _recipeBinding;
+        }
+
+        /// <summary>Reads the module file and runs both loader steps.</summary>
+        /// <param name="path">The resolved file path for diagnostics.</param>
+        /// <param name="schema">The declared schema version for diagnostics.</param>
+        /// <returns>The bound result; errors on any failure.</returns>
+        private static SmithyRecipeBinder.Result BindRecipes(out string path, out string schema) {
+            path = "";
+            schema = "";
+            string fullPath;
+            try {
+                fullPath = Path.Combine(ModuleHelper.GetModuleFullPath(ModuleId), "ModuleData", RecipeFileName);
+            }
+            catch (Exception exception) {
+                return new SmithyRecipeBinder.Result(Array.Empty<SmithyRecipe>(),
+                    new List<string> { "The module directory is unavailable: " + exception.Message });
+            }
+            path = fullPath;
+            if (!File.Exists(fullPath)) {
+                return new SmithyRecipeBinder.Result(Array.Empty<SmithyRecipe>(),
+                    new List<string> { "The recipe file was not found: " + fullPath });
+            }
+            string text;
+            try {
+                text = File.ReadAllText(fullPath);
+            }
+            catch (Exception exception) {
+                return new SmithyRecipeBinder.Result(Array.Empty<SmithyRecipe>(),
+                    new List<string> { "The recipe file could not be read: " + exception.Message });
+            }
+            SmithyRecipeParseResult parsed = SmithyRecipeParser.Parse(text);
+            schema = parsed.SchemaVersion;
+            SmithyRecipeBinder.Result bound = SmithyRecipeBinder.Bind(parsed, SmithyBuildingTypes.SmithyTypeId,
+                ItemExists, FirstChainProfile.TestSwordItemId);
+            return bound;
+        }
+
+        /// <summary>Resolves one recipe by ID from the bound set.</summary>
+        /// <param name="recipeId">The requested recipe ID; empty selects the only recipe.</param>
+        /// <param name="error">The structured refusal reason, empty on success.</param>
+        /// <returns>The recipe, or null when it cannot be resolved.</returns>
+        private SmithyRecipe? ResolveRecipe(string recipeId, out string error) {
+            error = "";
+            SmithyRecipeBinder.Result bound = GetRecipes();
+            if (bound.Errors.Count > 0) {
+                error = "The recipe set is invalid: " + string.Join("; ", bound.Errors);
+                return null;
+            }
+            if (recipeId.Length == 0) {
+                if (bound.Recipes.Count != 1) {
+                    error = "An explicit recipeId is required; the file holds " + bound.Recipes.Count + " recipes.";
+                    return null;
+                }
+                return bound.Recipes[0];
+            }
+            foreach (SmithyRecipe recipe in bound.Recipes) {
+                if (string.Equals(recipe.RecipeId, recipeId, StringComparison.Ordinal)) {
+                    return recipe;
+                }
+            }
+            error = "The recipe '" + recipeId + "' is not in the bound set.";
+            return null;
+        }
+
+        /// <summary>Finds one loaded town by its stable string ID.</summary>
+        /// <param name="townId">The town string ID, or empty.</param>
+        /// <returns>The town, or null.</returns>
+        private static Town? FindTown(string townId) {
+            if (townId.Length == 0) {
+                return null;
+            }
+            MBReadOnlyList<Town>? towns = Town.AllTowns;
+            if (towns == null) {
+                return null;
+            }
+            foreach (Town town in towns) {
+                if (town != null && string.Equals(town.StringId, townId, StringComparison.Ordinal)) {
+                    return town;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Checks whether one item ID resolves in the loaded catalog.</summary>
+        private static bool ItemExists(string itemId) {
+            Game? game = Game.Current;
+            MBObjectManager? manager = game?.ObjectManager;
+            return manager != null && manager.GetObject<ItemObject>(itemId) != null;
+        }
+
+        /// <summary>Resolves the current campaign registry behavior.</summary>
+        private static IndividualEquipmentCampaignBehavior? GetRegistry() {
+            Campaign? campaign = Campaign.Current;
+            return campaign != null ? campaign.GetCampaignBehavior<IndividualEquipmentCampaignBehavior>() : null;
+        }
+
+        /// <summary>Formats one stock list for diagnostics.</summary>
+        private static string DescribeStock(IReadOnlyList<SmithyStockEntry> stock) {
+            if (stock.Count == 0) {
+                return "empty";
+            }
+            var text = new StringBuilder();
+            foreach (SmithyStockEntry entry in stock) {
+                if (text.Length > 0) {
+                    text.Append(", ");
+                }
+                text.Append(entry.ItemId).Append('x').Append(entry.Count);
+            }
+            return text.ToString();
+        }
+
+        /// <summary>Displays an empty control string with the console's explicit token.</summary>
+        private static string Display(string value) {
+            return string.IsNullOrEmpty(value) ? "none" : value;
+        }
+    }
+}

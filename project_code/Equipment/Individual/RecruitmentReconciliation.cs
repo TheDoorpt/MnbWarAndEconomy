@@ -18,6 +18,9 @@ namespace WarAndEconomy.Equipment.Individual {
 
         /// <summary>The single supported upgrade target of the test branch.</summary>
         internal const string TargetTroopId = "imperial_infantryman";
+
+        /// <summary>The agreed test sword the smithy recipe must produce.</summary>
+        internal const string TestSwordItemId = "simple_sabre_sword_t2";
     }
 
     /// <summary>One volunteer cart entry with its troop ID and gold cost.</summary>

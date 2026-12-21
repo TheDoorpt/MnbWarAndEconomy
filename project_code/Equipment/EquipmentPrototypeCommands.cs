@@ -23,6 +23,8 @@ namespace WarAndEconomy.Equipment {
                 + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
                 + "wae.individual_registry (read-only individual equipment registry and its load phase)\n"
                 + "wae.activate_first_chain (requires wae.debug on; activates the recruit->infantryman profile on an idle map)\n"
+                + "wae.setup_smithy <townStringId> [recipeId] (requires wae.debug on; sets up the test smithy in one town)\n"
+                + "wae.chain_status (read-only first-chain registry and smithy report)\n"
                 + "wae.upgrade_preview [count] [variantIndex] (read-only first-upgrade preview)\n"
                 + "wae.upgrade_apply [count] [variantIndex] (requires wae.debug on; re-plans and commits one upgrade)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
