@@ -20,6 +20,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.equipment_combat on (requires debug and an active reservation; cleanup is blocked afterwards)\n"
                 + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
                 + "wae.equipment_settings (read-only MCM availability; loot share is now survivors-based)\n"
+                + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
                 + "Example syntax: wae.setup_equipment troop_id sword_a none sword_b modifier_id\n"
                 + "Replace example IDs with actual values from wae.equipment_inventory. No troops or items are created.";
