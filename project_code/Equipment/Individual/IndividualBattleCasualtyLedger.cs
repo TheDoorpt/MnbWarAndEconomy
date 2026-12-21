@@ -288,6 +288,19 @@ namespace WarAndEconomy.Equipment.Individual {
             return _fates.TryGetValue((soldierId, slotIndex), out IndividualSlotFate fate) ? fate : null;
         }
 
+        /// <summary>Checks whether one soldier has any captured slot in the given fate.</summary>
+        /// <param name="soldierId">The bound record ID.</param>
+        /// <param name="fate">The fate to look for.</param>
+        /// <returns>True when at least one captured slot of the soldier carries this fate.</returns>
+        internal bool HasFate(int soldierId, IndividualSlotFate fate) {
+            foreach (KeyValuePair<(int, int), IndividualSlotFate> entry in _fates) {
+                if (entry.Key.Item1 == soldierId && entry.Value == fate) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>Completes the battle only when every captured killed slot has an accounted fate.</summary>
         /// <returns>True when settlement is possible and the ledger is now settled.</returns>
         internal bool Settle() {

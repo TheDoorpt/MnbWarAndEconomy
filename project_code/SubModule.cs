@@ -18,6 +18,7 @@ namespace WarAndEconomy {
                 campaignStarter.AddBehavior(new EquipmentPrototypeCampaignBehavior());
                 campaignStarter.AddBehavior(new EquipmentBattleCampaignBehavior());
                 campaignStarter.AddBehavior(new IndividualEquipmentCampaignBehavior());
+                campaignStarter.AddBehavior(new IndividualBattleCoordinator());
             }
         }
 

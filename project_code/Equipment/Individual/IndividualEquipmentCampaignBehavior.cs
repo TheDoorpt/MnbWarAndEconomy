@@ -67,6 +67,48 @@ namespace WarAndEconomy.Equipment.Individual {
         internal bool HasCommitment => _loadPhase != IndividualStatePhase.Disabled || _records.Count > 0
             || _battlePending || !string.IsNullOrEmpty(_fault);
 
+        /// <summary>True when the registry recorded a blocking fault.</summary>
+        internal bool HasFault => !string.IsNullOrEmpty(_fault);
+
+        /// <summary>Whether an unfinished battle marker was persisted or is active.</summary>
+        internal bool BattlePending => _battlePending;
+
+        /// <summary>Sets or clears the unfinished-battle marker around a mission.</summary>
+        /// <param name="value">True while a personal-kit battle is being prepared or fought.</param>
+        internal void SetBattlePending(bool value) {
+            _battlePending = value;
+        }
+
+        /// <summary>Records a battle diagnostic without dispensing or returning any item.</summary>
+        /// <param name="error">The structured battle failure reason.</param>
+        internal void NoteBattleFault(string error) {
+            Fault(error);
+        }
+
+        /// <summary>Applies one finalized battle outcome to a single record.</summary>
+        /// <param name="soldierId">The persistent record ID.</param>
+        /// <param name="state">The new record state after the battle step.</param>
+        /// <param name="clearKit">Whether the record's personal slots leave the record for good.</param>
+        /// <exception cref="InvalidOperationException">Thrown when the record is missing; the caller treats it as uncertain.</exception>
+        /// <remarks>
+        /// The revision advances by one so previews built before the battle cannot commit after it.
+        /// </remarks>
+        internal void ApplyBattleOutcome(int soldierId, IndividualSoldierState state, bool clearKit) {
+            foreach (IndividualSoldierRecord record in _records) {
+                if (record.SoldierId != soldierId) {
+                    continue;
+                }
+                record.State = state;
+                if (clearKit && record.Slots != null) {
+                    record.Slots.Clear();
+                }
+                _revision = Math.Max(_revision, record.LastMutationId) + 1;
+                record.LastMutationId = _revision;
+                return;
+            }
+            throw new InvalidOperationException("Missing soldier record " + soldierId + " for the battle outcome.");
+        }
+
         /// <summary>Registers the post-Done reconciliation listener and the town menu entries.</summary>
         public override void RegisterEvents() {
             CampaignEvents.PlayerUpgradedTroopsEvent.AddNonSerializedListener(this, OnPlayerUpgradedTroops);
@@ -160,6 +202,11 @@ namespace WarAndEconomy.Equipment.Individual {
                     _records.AddRange(result.Records);
                     _fault = "";
                     _loadPhase = IndividualStatePhase.Valid;
+                    if (_battlePending) {
+                        // Plan §12.5: a save mid-battle lost the runtime bindings; never resume it.
+                        Fault("BattlePending: a save taken during an unfinished battle cannot resume the "
+                            + "personal kits. Load the original test save taken before the battle.");
+                    }
                     break;
                 default:
                     _schema = IndividualStateValidation.CurrentSchema;

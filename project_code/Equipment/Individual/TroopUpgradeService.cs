@@ -30,12 +30,8 @@ namespace WarAndEconomy.Equipment.Individual {
             preview = null;
             error = "";
             IndividualEquipmentCampaignBehavior? behavior = GetBehavior();
-            if (behavior == null || !behavior.IsProfileActive) {
-                error = "The first-chain profile is not active in this campaign.";
-                return false;
-            }
-            if (behavior.IsRecoveryRequired) {
-                error = "The registry requires recovery. Load the original test save first.";
+            if (behavior == null || !behavior.IsProfileActive || behavior.IsRecoveryRequired || behavior.HasFault) {
+                error = "The first-chain profile is not active, requires recovery, or has a battle fault.";
                 return false;
             }
             MobileParty? party = MobileParty.MainParty;

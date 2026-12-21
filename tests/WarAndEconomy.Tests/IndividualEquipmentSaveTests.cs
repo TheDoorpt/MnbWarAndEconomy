@@ -220,9 +220,9 @@ namespace WarAndEconomy.Tests {
             Assert.NotEqual("", restored.Fault);
         }
 
-        /// <summary>Keeps a valid battle marker without treating it as corruption.</summary>
+        /// <summary>Keeps the battle marker but faults the load: a save mid-battle cannot resume.</summary>
         [Fact]
-        public void SyncData_BattlePendingMarker_RoundTrips() {
+        public void SyncData_BattlePendingMarker_RoundTripsWithFault() {
             Dictionary<string, object?> saved = SaveRecords(new List<IndividualSoldierRecord>(),
                 "test_scenario", 1);
             IndividualStateRecord record = ReadRecord(saved);
@@ -233,7 +233,7 @@ namespace WarAndEconomy.Tests {
             Dictionary<string, object?> again = Save(loaded);
             IndividualStateRecord restored = ReadRecord(again);
             Assert.True(restored.BattlePending);
-            Assert.Equal("", restored.Fault);
+            Assert.Contains("BattlePending", restored.Fault);
         }
 
         /// <summary>A matching observation adds one empty record per recruit and advances the counters.</summary>
