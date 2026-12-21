@@ -22,6 +22,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.equipment_settings (read-only MCM availability; loot share is now survivors-based)\n"
                 + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
                 + "wae.individual_registry (read-only individual equipment registry and its load phase)\n"
+                + "wae.activate_first_chain (requires wae.debug on; activates the recruit->infantryman profile on an idle map)\n"
                 + "Exactly two healthy ordinary foot soldiers and two different base swords must already exist.\n"
                 + "Example syntax: wae.setup_equipment troop_id sword_a none sword_b modifier_id\n"
                 + "Replace example IDs with actual values from wae.equipment_inventory. No troops or items are created.";

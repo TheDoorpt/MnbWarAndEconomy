@@ -236,6 +236,104 @@ namespace WarAndEconomy.Tests {
             Assert.Equal("", restored.Fault);
         }
 
+        /// <summary>A matching observation adds one empty record per recruit and advances the counters.</summary>
+        [Fact]
+        public void CompleteRecruitment_MatchingBasket_AddsEmptyRecords() {
+            var behavior = ActiveProfile();
+            var cart = new List<RecruitmentCartEntry> {
+                new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20),
+                new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20),
+            };
+            behavior.BeginRecruitment(cart, Counts(3, 0), 1000);
+            behavior.CompleteRecruitment(Counts(5, 0), 960);
+            Dictionary<string, object?> saved = Save(behavior);
+            IndividualStateRecord record = ReadRecord(saved);
+            Assert.Equal("", record.Fault);
+            Assert.NotNull(record.Records);
+            Assert.Equal(2, record.Records.Count);
+            Assert.Equal(3, record.NextSoldierId);
+            Assert.Equal(2, record.Revision);
+            foreach (IndividualSoldierRecord soldier in record.Records) {
+                Assert.Equal(FirstChainProfile.SourceTroopId, soldier.TroopId);
+                Assert.Equal(IndividualSoldierState.Healthy, soldier.State);
+                Assert.NotNull(soldier.Slots);
+                Assert.Empty(soldier.Slots);
+            }
+        }
+
+        /// <summary>An untouched world after the call silently resets the observation.</summary>
+        [Fact]
+        public void CompleteRecruitment_UntouchedWorld_ResetsObservation() {
+            var behavior = ActiveProfile();
+            behavior.BeginRecruitment(
+                new List<RecruitmentCartEntry> { new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20) },
+                Counts(3, 0), 1000);
+            behavior.CompleteRecruitment(Counts(3, 0), 1000);
+            Dictionary<string, object?> saved = Save(behavior);
+            IndividualStateRecord record = ReadRecord(saved);
+            Assert.Equal("", record.Fault);
+            Assert.NotNull(record.Records);
+            Assert.Empty(record.Records);
+            Assert.Equal(1, record.Revision);
+        }
+
+        /// <summary>A mismatch blocks further operations without inventing records.</summary>
+        [Fact]
+        public void CompleteRecruitment_Mismatch_FaultsWithoutRecords() {
+            var behavior = ActiveProfile();
+            behavior.BeginRecruitment(
+                new List<RecruitmentCartEntry> { new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20) },
+                Counts(3, 0), 1000);
+            behavior.CompleteRecruitment(Counts(9, 0), 900);
+            Dictionary<string, object?> saved = Save(behavior);
+            IndividualStateRecord record = ReadRecord(saved);
+            Assert.Contains("RecruitmentMismatch", record.Fault);
+            Assert.NotNull(record.Records);
+            Assert.Empty(record.Records);
+        }
+
+        /// <summary>An interrupted call with a changed world blocks the registry.</summary>
+        [Fact]
+        public void AbortRecruitment_ChangedWorld_Faults() {
+            var behavior = ActiveProfile();
+            behavior.BeginRecruitment(
+                new List<RecruitmentCartEntry> { new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20) },
+                Counts(3, 0), 1000);
+            behavior.AbortRecruitment(Counts(4, 0), 980);
+            Dictionary<string, object?> saved = Save(behavior);
+            IndividualStateRecord record = ReadRecord(saved);
+            Assert.Contains("RecruitmentInterrupted", record.Fault);
+        }
+
+        /// <summary>An interrupted call with an untouched world clears without a fault.</summary>
+        [Fact]
+        public void AbortRecruitment_UntouchedWorld_ClearsCleanly() {
+            var behavior = ActiveProfile();
+            behavior.BeginRecruitment(
+                new List<RecruitmentCartEntry> { new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20) },
+                Counts(3, 0), 1000);
+            behavior.AbortRecruitment(Counts(3, 0), 1000);
+            Dictionary<string, object?> saved = Save(behavior);
+            IndividualStateRecord record = ReadRecord(saved);
+            Assert.Equal("", record.Fault);
+            Assert.Equal(1, record.Revision);
+        }
+
+        /// <summary>Builds a behavior with the active profile and one activation revision.</summary>
+        private static IndividualEquipmentCampaignBehavior ActiveProfile() {
+            var behavior = new IndividualEquipmentCampaignBehavior();
+            behavior.ActivateProfile(FirstChainProfile.Id);
+            return behavior;
+        }
+
+        /// <summary>Builds the per-type count dictionary used by the tests.</summary>
+        private static Dictionary<string, RecruitmentRosterCount> Counts(int sourceTotal, int sourceWounded) {
+            var counts = new Dictionary<string, RecruitmentRosterCount>(StringComparer.Ordinal);
+            counts[FirstChainProfile.SourceTroopId] = new RecruitmentRosterCount(sourceTotal, sourceWounded);
+            counts[FirstChainProfile.TargetTroopId] = default;
+            return counts;
+        }
+
         /// <summary>Builds a record dictionary with the given records, scenario, and counter.</summary>
         private static Dictionary<string, object?> SaveRecords(List<IndividualSoldierRecord> records,
             string scenarioId, int nextId) {
@@ -258,11 +356,10 @@ namespace WarAndEconomy.Tests {
             return (IndividualStateRecord)value;
         }
 
-        /// <summary>Writes a possibly null scenario ID through a nullable-local to satisfy the compiler.</summary>
+        /// <summary>Writes a possibly null scenario ID to simulate a corrupted save.</summary>
         private static void SetScenarioId(Dictionary<string, object?> values, string? scenarioId) {
             IndividualStateRecord record = ReadRecord(values);
-            string? value = scenarioId;
-            record.ScenarioId = value;
+            record.ScenarioId = scenarioId;
             values["registry"] = record;
         }
 

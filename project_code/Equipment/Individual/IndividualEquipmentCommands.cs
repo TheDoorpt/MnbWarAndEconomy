@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
+using WarAndEconomy.Economy.FirstChain;
 
 namespace WarAndEconomy.Equipment.Individual {
     /// <summary>Read-only console diagnostics for the first-chain equipment requirements.</summary>
@@ -36,6 +39,57 @@ namespace WarAndEconomy.Equipment.Individual {
             }
             IndividualEquipmentCampaignBehavior? behavior = GetBehavior();
             return behavior != null ? behavior.Describe() : "No active individual registry behavior.";
+        }
+
+        /// <summary>Activates the first-chain profile after the debug gate and scope checks pass.</summary>
+        /// <param name="arguments">An empty list; this command accepts no arguments.</param>
+        /// <returns>The activation result, the refusal reason, or the command usage.</returns>
+        /// <remarks>
+        /// Plan §10.2: activation requires an idle campaign map, no legacy commitment, and the
+        /// absence of both supported troops in the main party; it never removes existing troops.
+        /// </remarks>
+        [CommandLineFunctionality.CommandLineArgumentFunction("activate_first_chain", "wae")]
+        public static string Activate(List<string> arguments) {
+            if (arguments != null && arguments.Count != 0) {
+                return "Usage: wae.activate_first_chain";
+            }
+            string gateError;
+            if (!WarAndEconomy.Diagnostics.DebugMutationAccess.EnsureAllowed(out gateError)) {
+                return gateError;
+            }
+            Campaign? campaign = Campaign.Current;
+            MobileParty? party = MobileParty.MainParty;
+            if (campaign == null || party == null || Mission.Current != null) {
+                return "Use this command in an active campaign on the idle map, outside missions and battles.";
+            }
+            IndividualEquipmentCampaignBehavior? behavior = GetBehavior();
+            if (behavior == null) {
+                return "No active individual registry behavior.";
+            }
+            if (behavior.IsRecoveryRequired) {
+                return behavior.Describe();
+            }
+            ModeConflict.Mode mode = ModeConflict.GetCurrent();
+            if (mode == ModeConflict.Mode.Conflict) {
+                return "Both the legacy prototype and the first-chain registry are present. Load the original test save.";
+            }
+            if (mode == ModeConflict.Mode.Legacy) {
+                return "The legacy two-sword prototype is already active in this campaign. Load the original test save to start the first chain.";
+            }
+            if (behavior.IsProfileActive) {
+                return "The first-chain profile is already active in this campaign.";
+            }
+            foreach (string troopId in new[] { FirstChainProfile.SourceTroopId, FirstChainProfile.TargetTroopId }) {
+                CharacterObject? troop = FindTroop(troopId);
+                if (troop == null) {
+                    return "Troop not found: " + troopId + ". Activate the profile only in a campaign with the test branch loaded.";
+                }
+                if (party.MemberRoster.FindIndexOfTroop(troop) >= 0) {
+                    return "The main party already contains " + troopId
+                        + ". Prepare a fresh starting situation without supported troops before activating (plan §10.2).";
+                }
+            }
+            return behavior.ActivateProfile(FirstChainProfile.Id);
         }
 
         /// <summary>Reads the persisted individual registry of the current campaign.</summary>

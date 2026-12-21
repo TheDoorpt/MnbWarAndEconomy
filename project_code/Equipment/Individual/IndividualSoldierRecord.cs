@@ -29,9 +29,9 @@ namespace WarAndEconomy.Equipment.Individual {
         [SaveableField(1)]
         public int Schema;
 
-        /// <summary>The control scenario ID; empty only while the profile is disabled.</summary>
+        /// <summary>The control scenario ID; empty or null only while the profile is disabled.</summary>
         [SaveableField(2)]
-        public string ScenarioId;
+        public string? ScenarioId;
 
         /// <summary>The next unused positive soldier ID.</summary>
         [SaveableField(3)]
@@ -48,6 +48,10 @@ namespace WarAndEconomy.Equipment.Individual {
         /// <summary>The persisted soldier records; an empty list is valid.</summary>
         [SaveableField(6)]
         public List<IndividualSoldierRecord> Records;
+
+        /// <summary>The registry revision; every committed mutation advances it by one.</summary>
+        [SaveableField(7)]
+        public long Revision;
     }
 
     /// <summary>One exact worn item slot of a soldier record, with control identity strings.</summary>

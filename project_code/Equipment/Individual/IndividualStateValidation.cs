@@ -25,16 +25,18 @@ namespace WarAndEconomy.Equipment.Individual {
         /// <param name="nextSoldierId">The next unused positive soldier ID.</param>
         /// <param name="records">The validated soldier records.</param>
         /// <param name="battlePending">Whether an unfinished battle marker was saved.</param>
+        /// <param name="revision">The registry revision read from the record.</param>
         /// <param name="reasons">The structured reasons; empty for a valid result.</param>
         internal IndividualStateLoadResult(IndividualStatePhase phase, int schema, string scenarioId,
             int nextSoldierId, IReadOnlyList<IndividualSoldierRecord> records, bool battlePending,
-            IReadOnlyList<string> reasons) {
+            long revision, IReadOnlyList<string> reasons) {
             Phase = phase;
             Schema = schema;
             ScenarioId = scenarioId;
             NextSoldierId = nextSoldierId;
             Records = records;
             BattlePending = battlePending;
+            Revision = revision;
             Reasons = reasons;
         }
 
@@ -55,6 +57,9 @@ namespace WarAndEconomy.Equipment.Individual {
 
         /// <summary>Whether an unfinished battle marker was saved.</summary>
         internal bool BattlePending { get; }
+
+        /// <summary>The registry revision read from the record.</summary>
+        internal long Revision { get; }
 
         /// <summary>The structured reasons; empty for a valid result.</summary>
         internal IReadOnlyList<string> Reasons { get; }
@@ -79,18 +84,19 @@ namespace WarAndEconomy.Equipment.Individual {
         /// <param name="nextSoldierId">The next unused soldier ID read from the save.</param>
         /// <param name="records">The soldier records read from the save.</param>
         /// <param name="battlePending">The unfinished-battle marker read from the save.</param>
+        /// <param name="revision">The registry revision read from the save.</param>
         /// <returns>The validated phase, normalized values, and structured reasons.</returns>
         /// <remarks>
         /// An empty record set with no scenario ID and no battle marker is the legitimate disabled
         /// state of a fresh campaign; every other invalid combination becomes RecoveryRequired.
         /// </remarks>
         internal static IndividualStateLoadResult Validate(int schema, string scenarioId, int nextSoldierId,
-            IReadOnlyList<IndividualSoldierRecord> records, bool battlePending) {
+            IReadOnlyList<IndividualSoldierRecord> records, bool battlePending, long revision = 0) {
             var reasons = new List<string>();
             bool empty = records == null || records.Count == 0;
             if (empty && string.IsNullOrEmpty(scenarioId) && !battlePending) {
                 return new IndividualStateLoadResult(IndividualStatePhase.Disabled, schema, scenarioId ?? "",
-                    nextSoldierId, Array.Empty<IndividualSoldierRecord>(), false, Array.Empty<string>());
+                    nextSoldierId, Array.Empty<IndividualSoldierRecord>(), false, revision, Array.Empty<string>());
             }
             if (schema != CurrentSchema) {
                 reasons.Add("UnsupportedSchema:" + schema);
@@ -101,9 +107,12 @@ namespace WarAndEconomy.Equipment.Individual {
             if (nextSoldierId < 1) {
                 reasons.Add("InvalidNextSoldierId:" + nextSoldierId);
             }
+            if (revision < 0) {
+                reasons.Add("NegativeRevision:" + revision);
+            }
             if (records == null) {
                 reasons.Add("NullRecordList");
-                return Recovery(schema, scenarioId, nextSoldierId, reasons);
+                return Recovery(schema, scenarioId, nextSoldierId, revision, reasons);
             }
             if (records.Count > MaxRecords) {
                 reasons.Add("TooManyRecords:" + records.Count);
@@ -113,10 +122,10 @@ namespace WarAndEconomy.Equipment.Individual {
                 ValidateRecord(record, seenIds, nextSoldierId, reasons);
             }
             if (reasons.Count > 0) {
-                return Recovery(schema, scenarioId, nextSoldierId, reasons);
+                return Recovery(schema, scenarioId, nextSoldierId, revision, reasons);
             }
             return new IndividualStateLoadResult(IndividualStatePhase.Valid, schema, scenarioId,
-                nextSoldierId, records, battlePending, Array.Empty<string>());
+                nextSoldierId, records, battlePending, revision, Array.Empty<string>());
         }
 
         /// <summary>Validates one record's identity, state, and slot integrity.</summary>
@@ -203,9 +212,9 @@ namespace WarAndEconomy.Equipment.Individual {
 
         /// <summary>Builds the recovery result carrying every collected reason.</summary>
         private static IndividualStateLoadResult Recovery(int schema, string scenarioId, int nextSoldierId,
-            List<string> reasons) {
+            long revision, List<string> reasons) {
             return new IndividualStateLoadResult(IndividualStatePhase.RecoveryRequired, schema, scenarioId,
-                nextSoldierId, Array.Empty<IndividualSoldierRecord>(), false, reasons);
+                nextSoldierId, Array.Empty<IndividualSoldierRecord>(), false, revision, reasons);
         }
     }
 }

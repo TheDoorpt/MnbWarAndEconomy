@@ -58,6 +58,7 @@ namespace WarAndEconomy.Tests {
             Assert.Equal((short)4, GetFieldId(typeof(IndividualStateRecord), nameof(IndividualStateRecord.BattlePending)));
             Assert.Equal((short)5, GetFieldId(typeof(IndividualStateRecord), nameof(IndividualStateRecord.Fault)));
             Assert.Equal((short)6, GetFieldId(typeof(IndividualStateRecord), nameof(IndividualStateRecord.Records)));
+            Assert.Equal((short)7, GetFieldId(typeof(IndividualStateRecord), nameof(IndividualStateRecord.Revision)));
         }
 
         /// <summary>Reads the local member ID from the saveable attribute of one property.</summary>

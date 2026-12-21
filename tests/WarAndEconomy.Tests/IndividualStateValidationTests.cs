@@ -162,6 +162,28 @@ namespace WarAndEconomy.Tests {
             Assert.Contains(result.Reasons, reason => reason.Contains("TooManyRecords"));
         }
 
+        /// <summary>Rejects a negative registry revision.</summary>
+        [Fact]
+        public void Validate_NegativeRevision_Rejects() {
+            var record = new IndividualSoldierRecord(1, "imperial_recruit", IndividualSoldierState.Healthy,
+                new List<PersonalEquipmentSlot>(), 0);
+            IndividualStateLoadResult result = IndividualStateValidation.Validate(1, "scenario", 2,
+                new List<IndividualSoldierRecord> { record }, false, -1);
+            Assert.Equal(IndividualStatePhase.RecoveryRequired, result.Phase);
+            Assert.Contains(result.Reasons, reason => reason.Contains("NegativeRevision:-1"));
+        }
+
+        /// <summary>Keeps a valid revision through the validated result.</summary>
+        [Fact]
+        public void Validate_KeepsRevision() {
+            var record = new IndividualSoldierRecord(1, "imperial_recruit", IndividualSoldierState.Healthy,
+                new List<PersonalEquipmentSlot>(), 0);
+            IndividualStateLoadResult result = IndividualStateValidation.Validate(1, "scenario", 2,
+                new List<IndividualSoldierRecord> { record }, false, 42);
+            Assert.Equal(IndividualStatePhase.Valid, result.Phase);
+            Assert.Equal(42, result.Revision);
+        }
+
         /// <summary>Keeps a valid battle marker without treating it as corruption.</summary>
         [Fact]
         public void Validate_BattlePendingMarker_KeptAsValid() {
