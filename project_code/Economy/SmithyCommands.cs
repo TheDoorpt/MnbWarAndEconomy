@@ -130,6 +130,75 @@ namespace WarAndEconomy.Economy {
                 + smithy.Describe();
         }
 
+        /// <summary>Validates and enables the whole first-chain scenario in one debug command.</summary>
+        /// <param name="arguments">The source village string ID and the receiver town string ID.</param>
+        /// <returns>The profile, smithy, and supply setup outcomes plus the chain status.</returns>
+        /// <remarks>
+        /// Plan §13.1 step 3 and §17.2: the command checks every prerequisite first, enables the
+        /// profile when inactive, and publishes the smithy and the single assignment; a repeated
+        /// run with the same IDs returns the status without further changes.
+        /// </remarks>
+        [CommandLineFunctionality.CommandLineArgumentFunction("setup_chain", "wae")]
+        public static string SetupChain(List<string>? arguments) {
+            arguments ??= new List<string>();
+            if (arguments.Count != 2) {
+                return "Usage: wae.setup_chain <villageStringId> <townStringId>";
+            }
+            string gateError;
+            if (!DebugMutationAccess.EnsureAllowed(out gateError)) {
+                return gateError;
+            }
+            string villageId = arguments[0];
+            string townId = arguments[1];
+            var report = new StringBuilder("== wae.setup_chain ==\n");
+            Campaign? campaign = Campaign.Current;
+            IndividualEquipmentCampaignBehavior? registry = campaign?
+                .GetCampaignBehavior<IndividualEquipmentCampaignBehavior>();
+            if (registry == null) {
+                return "No active campaign.";
+            }
+            if (!registry.IsProfileActive) {
+                report.AppendLine("Profile activation: " + IndividualEquipmentCommands.Activate(new List<string>()));
+                if (!registry.IsProfileActive) {
+                    return report.ToString();
+                }
+            }
+            else {
+                report.AppendLine("Profile: already active.");
+            }
+            TownSmithyCampaignBehavior? smithy = TownSmithyCampaignBehavior.Current();
+            if (smithy == null) {
+                report.AppendLine("Smithy: no active campaign.");
+                return report.ToString();
+            }
+            string smithyRefusal = smithy.ValidateSetup(townId, "");
+            if (smithyRefusal.Length > 0) {
+                report.AppendLine("Smithy setup refused: " + smithyRefusal);
+                return report.ToString();
+            }
+            string smithyFailure = smithy.ApplySetup(townId, "");
+            report.AppendLine(smithyFailure.Length > 0
+                ? "Smithy setup failed: " + smithyFailure : "Smithy: ready in '" + townId + "'.");
+            if (smithyFailure.Length > 0) {
+                return report.ToString();
+            }
+            VillagerSupplyCampaignBehavior? supply = VillagerSupplyCampaignBehavior.Current();
+            if (supply == null) {
+                report.AppendLine("Supply: no active campaign.");
+                return report.ToString();
+            }
+            string supplyRefusal = supply.ValidateSetup(villageId, townId, 1);
+            if (supplyRefusal.Length > 0) {
+                report.AppendLine("Supply setup refused: " + supplyRefusal);
+                return report.ToString();
+            }
+            string supplyFailure = supply.ApplySetup(villageId, townId, 1);
+            report.AppendLine(supplyFailure.Length > 0
+                ? "Supply setup failed: " + supplyFailure : "Supply: assigned for '" + villageId + "' -> '" + townId + "'.");
+            report.Append(ChainStatus(null));
+            return report.ToString();
+        }
+
         /// <summary>Lists the iron-producing villages with their trade state.</summary>
         /// <param name="arguments">Unused.</param>
         /// <returns>The read-only candidate report.</returns>

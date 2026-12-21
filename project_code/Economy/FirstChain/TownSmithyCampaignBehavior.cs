@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;
+using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.ModuleManager;
@@ -699,6 +700,7 @@ namespace WarAndEconomy.Economy.FirstChain {
             }
             text.AppendLine($"Production: cycleId={_cycleId}; running={_production.IsRunning}; "
                 + $"recoveryRequired={_production.IsRecoveryRequired}");
+            text.AppendLine(DescribeWorkshopFilter());
             foreach (string entry in _trace) {
                 text.AppendLine(entry);
             }
@@ -803,6 +805,13 @@ namespace WarAndEconomy.Economy.FirstChain {
         /// <summary>Finds the town fief behind one settlement reference.</summary>
         /// <param name="settlement">The settlement to resolve, or null.</param>
         /// <returns>The town whose settlement matches; null for villages and castles.</returns>
+        internal static Town? FindTownForSettlement(Settlement? settlement) {
+            return FindTownBySettlement(settlement);
+        }
+
+        /// <summary>Finds the town fief whose settlement matches the reference.</summary>
+        /// <param name="settlement">The settlement to resolve, or null.</param>
+        /// <returns>The matching town, or null.</returns>
         private static Town? FindTownBySettlement(Settlement? settlement) {
             if (settlement == null) {
                 return null;
@@ -817,6 +826,35 @@ namespace WarAndEconomy.Economy.FirstChain {
                 }
             }
             return null;
+        }
+
+        private int _workshopFilterCount;
+        private int _workshopFilterRemoved;
+
+        /// <summary>Records one workshop filter event for the read-only report.</summary>
+        /// <param name="workshop">The filtered workshop.</param>
+        /// <param name="removed">The number of removed protected units.</param>
+        /// <param name="incomeBefore">The income before the filter.</param>
+        /// <param name="incomeAfter">The income after the filter.</param>
+        internal void NoteWorkshopFilter(Workshop workshop, int removed, int incomeBefore, int incomeAfter) {
+            _workshopFilterCount++;
+            _workshopFilterRemoved += removed;
+            Trace("Workshop filter: settlement '" + (workshop.Settlement != null ? workshop.Settlement.StringId ?? "?" : "?")
+                + "' removed " + removed + " protected units; income " + incomeBefore + " -> " + incomeAfter + ".");
+        }
+
+        /// <summary>Records an overflow guard skip for the read-only report.</summary>
+        /// <param name="workshop">The workshop whose filtered result overflowed.</param>
+        internal void NoteWorkshopFilterOverflow(Workshop workshop) {
+            Trace("Workshop filter overflow: settlement '"
+                + (workshop.Settlement != null ? workshop.Settlement.StringId ?? "?" : "?")
+                + "' kept the native results; the guard never breaks the cycle.");
+        }
+
+        /// <summary>Reports the workshop filter counters for the diagnostics report.</summary>
+        /// <returns>The filter event and unit counts.</returns>
+        internal string DescribeWorkshopFilter() {
+            return $"workshopFilter: events={_workshopFilterCount}; removedUnits={_workshopFilterRemoved}";
         }
 
         /// <summary>Checks whether one item ID resolves in the loaded catalog.</summary>
