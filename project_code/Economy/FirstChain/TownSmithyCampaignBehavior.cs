@@ -67,6 +67,9 @@ namespace WarAndEconomy.Economy.FirstChain {
             return campaign != null ? campaign.GetCampaignBehavior<TownSmithyCampaignBehavior>() : null;
         }
 
+        /// <summary>The stable string ID of the smithy town, or empty when none is set.</summary>
+        internal string TownId => _townId;
+
         /// <summary>Registers the hourly production tick and the town menu entries.</summary>
         public override void RegisterEvents() {
             CampaignEvents.HourlyTickEvent.AddNonSerializedListener(this, OnHourlyTick);
@@ -428,8 +431,11 @@ namespace WarAndEconomy.Economy.FirstChain {
             MobileParty? party = MobileParty.MainParty;
             Settlement? current = party?.CurrentSettlement;
             string reason = SmithyCollectRules.Validate(IsActive, IsTownSettlement(current),
-                TownOwnedByPlayerClan(), ScreenFree(), ReadOutputStock(key.ItemId), count);
+                TownOwnedByPlayerClan(), IsScreenFreeForCollect(), ReadOutputStock(key.ItemId), count);
             if (reason.Length > 0) {
+                if (reason.StartsWith("Another screen", StringComparison.Ordinal)) {
+                    reason += " [" + SmithyCollectFlow.DescribeScreenBlock() + "]";
+                }
                 error = reason;
                 return ItemTransferResult.Rejected;
             }
@@ -489,6 +495,27 @@ namespace WarAndEconomy.Economy.FirstChain {
             MobileParty? party = MobileParty.MainParty;
             return game != null && party != null && Mission.Current == null && party.MapEvent == null
                 && PlayerEncounter.Current == null && game.GameStateManager.ActiveState is MapState;
+        }
+
+        /// <summary>Checks the screen state while allowing the encounter of the smithy town itself.</summary>
+        /// <returns>True when no blocking screen is active, or the active encounter belongs to the smithy town.</returns>
+        /// <remarks>
+        /// Entering a town through the map movement creates a <see cref="PlayerEncounter"/> that stays
+        /// active while the town menu is open; that encounter belongs to the smithy town and must not
+        /// block collecting its own output (2026-12-22 in-game run: EncounterActive:PlayerEncounter).
+        /// </remarks>
+        internal bool IsScreenFreeForCollect() {
+            if (ScreenFree()) {
+                return true;
+            }
+            PlayerEncounter? encounter = PlayerEncounter.Current;
+            if (encounter == null) {
+                return false;
+            }
+            string townId = TownId;
+            Settlement? encounterSettlement = PlayerEncounter.EncounterSettlement;
+            return townId.Length > 0 && encounterSettlement != null
+                && string.Equals(encounterSettlement.StringId, townId, StringComparison.Ordinal);
         }
 
         /// <summary>Builds the party inventory stacks with lock state for the snapshot.</summary>

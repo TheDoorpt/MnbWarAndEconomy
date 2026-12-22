@@ -116,6 +116,9 @@ namespace WarAndEconomy.Economy.FirstChain {
             string reason = SmithyCollectRules.Validate(smithy.IsActive, PlayerInSmithyTown(),
                 TownOwnedByPlayer(), ScreenFree(), available, count);
             if (reason.Length > 0) {
+                if (reason.StartsWith("Another screen", StringComparison.Ordinal)) {
+                    reason += " [" + DescribeScreenBlock() + "]";
+                }
                 InformationManager.DisplayMessage(new InformationMessage("WarAndEconomy: " + reason));
                 return;
             }
@@ -158,12 +161,41 @@ namespace WarAndEconomy.Economy.FirstChain {
             return smithy?.TownOwnedByPlayerClan() ?? false;
         }
 
-        /// <summary>Checks that no mission, battle, encounter, or non-map screen is active.</summary>
+        /// <summary>Checks that no blocking screen is active, allowing the smithy town's own encounter.</summary>
         private static bool ScreenFree() {
+            return TownSmithyCampaignBehavior.Current()?.IsScreenFreeForCollect() ?? false;
+        }
+
+        /// <summary>Describes which screen condition blocks a collection, or an empty string when free.</summary>
+        /// <returns>A short diagnostic code naming the first failing condition.</returns>
+        /// <remarks>
+        /// The screen refusal is a single boolean in the pure rules; this helper names the failing
+        /// condition for diagnostics so a test run can tell a town-menu encounter from a real
+        /// temporary-inventory screen (2026-12-22 in-game run).
+        /// </remarks>
+        internal static string DescribeScreenBlock() {
             Game? game = Game.Current;
             MobileParty? party = MobileParty.MainParty;
-            return game != null && party != null && Mission.Current == null && party.MapEvent == null
-                && PlayerEncounter.Current == null && game.GameStateManager.ActiveState is MapState;
+            if (game == null) {
+                return "GameMissing";
+            }
+            if (party == null) {
+                return "PartyMissing";
+            }
+            if (Mission.Current != null) {
+                return "MissionActive";
+            }
+            if (party.MapEvent != null) {
+                return "MapEventActive";
+            }
+            if (PlayerEncounter.Current != null) {
+                return "EncounterActive:" + PlayerEncounter.Current.GetType().Name;
+            }
+            GameState? active = game.GameStateManager.ActiveState;
+            if (active is MapState) {
+                return "";
+            }
+            return "NonMapState:" + (active != null ? active.GetType().Name : "null");
         }
     }
 
