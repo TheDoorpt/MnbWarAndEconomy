@@ -19,6 +19,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.cleanup_equipment (returns only the reserved pair once; requires debug mode)\n"
                 + "wae.equipment_combat on (requires debug and an active reservation; cleanup is blocked afterwards)\n"
                 + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
+                + "wae.battle_status (read-only first-chain battle coordinator journal: bindings, spawn, casualty)\n"
                 + "wae.equipment_settings (read-only MCM availability; loot share is now survivors-based)\n"
                 + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
                 + "wae.individual_inventory [troop_id] (read-only first-chain inventory read; default imperial_infantryman)\n"
@@ -90,6 +91,25 @@ namespace WarAndEconomy.Equipment {
             }
             EquipmentBattleCampaignBehavior? combat = EquipmentBattleCampaignBehavior.Current();
             return behavior.Describe() + (combat != null ? "\n" + combat.Describe() : "");
+        }
+
+        /// <summary>Reports the first-chain battle coordinator journal without changing data.</summary>
+        /// <returns>The binding/journal report, or a diagnostic when no coordinator is active.</returns>
+        /// <remarks>
+        /// This read-only diagnostic exposes the descriptor-to-SoldierId bindings, spawn states,
+        /// and casualty outcomes that the first-chain battle integration records during a fight
+        /// (plan §8 B01/B06/B07 evidence). It requires no debug mode because it changes nothing.
+        /// </remarks>
+        [CommandLineFunctionality.CommandLineArgumentFunction("battle_status", "wae")]
+        public static string BattleStatus(List<string> arguments) {
+            if (arguments != null && arguments.Count != 0) {
+                return "Usage: wae.battle_status";
+            }
+            WarAndEconomy.Equipment.Individual.IndividualBattleCoordinator? coordinator =
+                WarAndEconomy.Equipment.Individual.IndividualBattleCoordinator.Current();
+            return coordinator != null
+                ? coordinator.Describe()
+                : "No active first-chain battle coordinator.";
         }
 
         /// <summary>Explicitly enables the narrow battle prototype without creating troops or items.</summary>
