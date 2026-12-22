@@ -557,8 +557,15 @@ namespace WarAndEconomy.Equipment.Individual {
                         woundedRecords++;
                     }
                 }
-                if (total != healthyRecords + woundedRecords) {
-                    error = "the roster of " + troopId + " (" + total + ") does not match its records ("
+                // The registry keeps a historical record of every hired soldier and cannot observe
+                // departures (desertion, dismissal, and death outside a battle remove the roster
+                // stack without a per-record event), so it may hold phantom records that exceed the
+                // live roster. Only a roster larger than the records is a true loss of control; a
+                // record surplus is the known phantom limitation and must not block the battle
+                // (2026-12-22 in-game run: 22 records vs a 5-strong roster raised BattleAmbiguous
+                // and the whole battle outcome was dropped).
+                if (total > healthyRecords + woundedRecords) {
+                    error = "the roster of " + troopId + " (" + total + ") exceeds its records ("
                         + healthyRecords + " healthy, " + woundedRecords + " wounded).";
                     return false;
                 }
