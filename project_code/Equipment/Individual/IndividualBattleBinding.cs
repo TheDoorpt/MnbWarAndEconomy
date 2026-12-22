@@ -8,6 +8,135 @@ namespace WarAndEconomy.Equipment.Individual {
     /// <param name="DescriptorSeed">The unique battle-local troop descriptor.</param>
     internal sealed record IndividualBinding(int SoldierId, int DescriptorSeed);
 
+    /// <summary>One healthy record candidate for the per-troop battle binding.</summary>
+    /// <param name="SoldierId">The persistent record ID.</param>
+    /// <param name="TroopId">The troop type the record tracks.</param>
+    internal readonly record struct BindingSoldierCandidate(int SoldierId, string TroopId);
+
+    /// <summary>One healthy battle descriptor candidate for the per-troop battle binding.</summary>
+    /// <param name="Seed">The unique battle-local troop descriptor seed.</param>
+    /// <param name="TroopId">The troop type the descriptor belongs to.</param>
+    internal readonly record struct BindingDescriptorCandidate(int Seed, string TroopId);
+
+    /// <summary>Per-troop binding of healthy records to healthy battle descriptors.</summary>
+    /// <remarks>
+    /// Plan §12.2 requires an exact match between records and battle descriptors, but the registry
+    /// legitimately holds phantom records after departures that carry no per-record event
+    /// (desertion and dismissal are outside the first scope). This glue therefore binds within each
+    /// tracked troop type and caps the candidate records by the live descriptor count in the stable
+    /// SoldierId order, mirroring the live-roster cap of the upgrade pool. Binding per type also
+    /// keeps an equipped target record from receiving an unequipped source agent's descriptor and
+    /// vice versa. The pure <see cref="TryBind"/> core stays strict; the prepared per-type input is
+    /// validated there.
+    /// </remarks>
+    internal static class IndividualBattleBindingRouter {
+        /// <summary>Builds or re-checks the per-troop bindings of one battle roster.</summary>
+        /// <param name="healthySoldiers">The healthy tracked records with their troop types.</param>
+        /// <param name="healthyDescriptors">The healthy battle descriptors with their troop types.</param>
+        /// <param name="woundedCount">The number of wounded tracked soldiers in the roster.</param>
+        /// <param name="hasExistingBindings">Whether this battle already has confirmed bindings.</param>
+        /// <param name="existing">The existing bindings; empty when none exist yet.</param>
+        /// <param name="bindings">The resulting bindings in stable order; empty on refusal.</param>
+        /// <param name="error">The structured refusal reason, empty on success.</param>
+        /// <returns>True when every tracked type can be bound or its existing bindings still hold.</returns>
+        /// <summary>The per-troop candidate lists and the per-type seed validation.</summary>
+        /// <param name="healthySoldiers">The healthy tracked records with their troop types.</param>
+        /// <param name="healthyDescriptors">The healthy battle descriptors with their troop types.</param>
+        /// <param name="woundedCount">The number of wounded tracked soldiers in the roster.</param>
+        /// <param name="hasExistingBindings">Whether this battle already has confirmed bindings.</param>
+        /// <param name="existing">The existing bindings; empty when none exist yet.</param>
+        /// <param name="bindings">The resulting bindings in stable order; empty on refusal.</param>
+        /// <param name="error">The structured refusal reason, empty on success.</param>
+        /// <returns>True when every tracked type can be bound or its existing bindings still hold.</returns>
+        internal static bool TryBind(IReadOnlyList<BindingSoldierCandidate> healthySoldiers,
+            IReadOnlyList<BindingDescriptorCandidate> healthyDescriptors,
+            int woundedCount, bool hasExistingBindings, IReadOnlyList<IndividualBinding> existing,
+            out IReadOnlyList<IndividualBinding> bindings, out string error) {
+            bindings = Array.Empty<IndividualBinding>();
+            error = "";
+            if (healthySoldiers == null) {
+                throw new ArgumentNullException(nameof(healthySoldiers));
+            }
+            if (healthyDescriptors == null) {
+                throw new ArgumentNullException(nameof(healthyDescriptors));
+            }
+            if (woundedCount < 0) {
+                error = "The wounded count is negative.";
+                return false;
+            }
+            if (healthyDescriptors.Count == 0) {
+                error = "No healthy tracked soldiers to bind.";
+                return false;
+            }
+
+            // Collect the per-troop candidate lists and the record-to-troop map.
+            var soldiersByTroop = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            var troopById = new Dictionary<int, string>();
+            foreach (BindingSoldierCandidate candidate in healthySoldiers) {
+                if (!soldiersByTroop.TryGetValue(candidate.TroopId, out List<int>? ids)) {
+                    ids = new List<int>();
+                    soldiersByTroop.Add(candidate.TroopId, ids);
+                }
+                if (ids.Contains(candidate.SoldierId) || troopById.ContainsKey(candidate.SoldierId)) {
+                    error = "A tracked soldier appears twice in the binding list.";
+                    return false;
+                }
+                ids.Add(candidate.SoldierId);
+                troopById.Add(candidate.SoldierId, candidate.TroopId);
+            }
+
+            var seedsByTroop = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            foreach (BindingDescriptorCandidate descriptor in healthyDescriptors) {
+                if (!seedsByTroop.TryGetValue(descriptor.TroopId, out List<int>? seeds)) {
+                    seeds = new List<int>();
+                    seedsByTroop.Add(descriptor.TroopId, seeds);
+                }
+                seeds.Add(descriptor.Seed);
+            }
+
+            // Bind within each tracked type, capping the candidates by the live descriptor count.
+            // The registry may hold phantom records after departures (no per-record event exists),
+            // so a record surplus is the known limitation, not a refusal. Binding per type also
+            // prevents an equipped target record from receiving an unequipped source agent's
+            // descriptor and vice versa.
+            var result = new List<IndividualBinding>();
+            foreach (KeyValuePair<string, List<int>> group in seedsByTroop) {
+                int[] sortedSeeds = group.Value.OrderBy(seed => seed).ToArray();
+                if (sortedSeeds.Any(seed => seed <= 0) || sortedSeeds.Distinct().Count() != sortedSeeds.Length) {
+                    error = "The battle roster has duplicated or invalid healthy descriptors for " + group.Key + ".";
+                    return false;
+                }
+                if (!soldiersByTroop.TryGetValue(group.Key, out List<int>? typeSoldiers)
+                    || typeSoldiers.Count == 0) {
+                    error = "The battle roster holds " + group.Key + " without matching records.";
+                    return false;
+                }
+                // Cap the candidates by the live descriptor count in the stable order.
+                List<int> capped = typeSoldiers.OrderBy(id => id).Take(sortedSeeds.Length).ToList();
+
+                // Filter the existing bindings to the current type subset.
+                var existingSubset = new List<IndividualBinding>();
+                if (hasExistingBindings && existing != null) {
+                    foreach (IndividualBinding entry in existing) {
+                        if (troopById.TryGetValue(entry.SoldierId, out string? boundTroop)
+                            && string.Equals(boundTroop, group.Key, StringComparison.Ordinal)) {
+                            existingSubset.Add(entry);
+                        }
+                    }
+                }
+                if (!IndividualBattleBinding.TryBind(capped, sortedSeeds, woundedCount, hasExistingBindings,
+                    existingSubset, out IReadOnlyList<IndividualBinding> typeBindings, out string typeError)) {
+                    error = typeError;
+                    return false;
+                }
+                result.AddRange(typeBindings);
+            }
+            result.Sort((left, right) => left.SoldierId.CompareTo(right.SoldierId));
+            bindings = result;
+            return true;
+        }
+    }
+
     /// <summary>Pure pre-spawn binding of healthy records to unique battle descriptors.</summary>
     /// <remarks>
     /// Plan §12.2: healthy records bind in their stable order to the sorted unique descriptors

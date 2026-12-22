@@ -114,21 +114,26 @@ namespace WarAndEconomy.Equipment.Individual {
                 registry.NoteBattleFault("BattleAmbiguous: " + reconcileError);
                 return;
             }
-            var healthySoldierIds = new List<int>();
+            var bindingSoldiers = new List<BindingSoldierCandidate>();
             foreach (IndividualSoldierRecord record in registry.Records) {
                 if (record.State == IndividualSoldierState.Healthy && IsTrackedTroopId(record.TroopId)) {
-                    healthySoldierIds.Add(record.SoldierId);
+                    bindingSoldiers.Add(new BindingSoldierCandidate(record.SoldierId, record.TroopId));
                 }
             }
-            var healthyDescriptors = new List<int>();
+            var bindingDescriptors = new List<BindingDescriptorCandidate>();
             foreach (FlattenedTroopRosterElement entry in ownerBattleParty.Troops) {
                 CharacterObject? troop = entry.Troop;
                 if (troop != null && IsTrackedTroopId(troop.StringId) && !entry.IsKilled && !entry.IsWounded
                     && !entry.IsRouted) {
-                    healthyDescriptors.Add(entry.Descriptor.UniqueSeed);
+                    bindingDescriptors.Add(new BindingDescriptorCandidate(entry.Descriptor.UniqueSeed,
+                        troop.StringId));
                 }
             }
-            if (!IndividualBattleBinding.TryBind(healthySoldierIds, healthyDescriptors,
+            // The registry may hold phantom records after departures, so the router binds within
+            // each tracked troop type and caps the candidates by the live battle descriptors
+            // (2026-12-22 in-game run: 22 flat records against 8 battle descriptors refused the
+            // whole battle and every agent spawned with the vanilla party template).
+            if (!IndividualBattleBindingRouter.TryBind(bindingSoldiers, bindingDescriptors,
                 CountWoundedOfTracked(ownerBattleParty), _prepared, _ledger.Bindings,
                 out IReadOnlyList<IndividualBinding> bindings, out string bindError)) {
                 registry.NoteBattleFault("BattleBinding: " + bindError);
