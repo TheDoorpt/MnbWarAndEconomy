@@ -226,7 +226,7 @@ namespace WarAndEconomy.Equipment.Individual {
                 EquipmentRequirementRules.ExtractSlotFit(item));
         }
 
-        /// <summary>Describes the first allocation failure with its per-slot shortages.</summary>
+        /// <summary>Describes the first allocation failure with its per-slot shortages and reasons.</summary>
         private static string DescribeShortages(EquipmentAllocationResult? allocation) {
             if (allocation == null) {
                 return "NoAllocationResult";
@@ -234,7 +234,19 @@ namespace WarAndEconomy.Equipment.Individual {
             var text = new StringBuilder();
             foreach (SlotShortage shortage in allocation.Shortages) {
                 text.Append("slot ").Append(shortage.SlotIndex).Append(' ').Append(shortage.Kind)
-                    .Append(" min").Append(shortage.MinClass).Append(';');
+                    .Append(" min").Append(shortage.MinClass);
+                if (shortage.Considered.Count > 0) {
+                    text.Append(" [");
+                    for (int index = 0; index < shortage.Considered.Count; index++) {
+                        if (index > 0) {
+                            text.Append(", ");
+                        }
+                        RejectedCandidate candidate = shortage.Considered[index];
+                        text.Append(candidate.Key.ItemId).Append(':').Append(candidate.Reason);
+                    }
+                    text.Append(']');
+                }
+                text.Append(';');
             }
             return text.Length > 0 ? text.ToString() : " soldier " + allocation.FailedSoldierId + " infeasible";
         }

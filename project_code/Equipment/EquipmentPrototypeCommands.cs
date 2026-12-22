@@ -21,6 +21,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.equipment_report (writes current diagnostics to a new UTF-8 text file under Documents)\n"
                 + "wae.equipment_settings (read-only MCM availability; loot share is now survivors-based)\n"
                 + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
+                + "wae.individual_inventory [troop_id] (read-only first-chain inventory read; default imperial_infantryman)\n"
                 + "wae.individual_registry (read-only individual equipment registry and its load phase)\n"
                 + "wae.activate_first_chain (requires wae.debug on; activates the recruit->infantryman profile on an idle map)\n"
                 + "wae.setup_chain <villageStringId> <townStringId> (requires wae.debug on; enables the profile, the smithy, and the assignment together)\n"

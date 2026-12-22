@@ -93,6 +93,22 @@ namespace WarAndEconomy.Equipment.Individual {
             return behavior.ActivateProfile(FirstChainProfile.Id);
         }
 
+        /// <summary>Dumps the first-chain inventory read for the target troop without changing campaign data.</summary>
+        /// <param name="arguments">Zero arguments for the default target, or exactly one troop string ID.</param>
+        /// <returns>The lock availability and per-stack facts, or the usage and a not-found diagnostic.</returns>
+        [CommandLineFunctionality.CommandLineArgumentFunction("individual_inventory", "wae")]
+        public static string IndividualInventory(List<string> arguments) {
+            if (arguments == null || arguments.Count > 1) {
+                return "Usage: wae.individual_inventory [troop_id]";
+            }
+            string troopId = arguments != null && arguments.Count == 1 ? arguments[0] : DefaultTargetTroopId;
+            CharacterObject? target = FindTroop(troopId);
+            if (target == null) {
+                return "Troop not found: " + troopId;
+            }
+            return IndividualInventoryReader.Describe(IndividualInventoryReader.Read(target));
+        }
+
         /// <summary>Builds and prints the first-upgrade preview without changing campaign data.</summary>
         /// <param name="arguments">Optional count and variant index; defaults are 1 and 0.</param>
         /// <returns>The preview details or the structured refusal reason.</returns>
