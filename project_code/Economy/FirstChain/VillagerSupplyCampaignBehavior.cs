@@ -129,7 +129,7 @@ namespace WarAndEconomy.Economy.FirstChain {
                     return;
                 }
                 Town? bound = FindTownBySettlement(village.TradeBound);
-                if (bound == null || !string.Equals(bound.StringId, _receiverTownId, StringComparison.Ordinal)) {
+                if (!string.Equals(SettlementAddress(bound), _receiverTownId, StringComparison.Ordinal)) {
                     Fault("SupplyAddress: the TradeBound of '" + _villageId + "' changed; the trip keeps its "
                         + "address but delivery is blocked. Load the original test save.");
                 }
@@ -175,7 +175,7 @@ namespace WarAndEconomy.Economy.FirstChain {
                     reasons.Add("The village does not produce " + ReservedItemId + ".");
                 }
                 Town? bound = FindTownBySettlement(village.TradeBound);
-                if (bound == null || !string.Equals(bound.StringId, townId, StringComparison.Ordinal)) {
+                if (!string.Equals(SettlementAddress(bound), townId, StringComparison.Ordinal)) {
                     reasons.Add("The TradeBound of the village is not '" + townId + "'.");
                 }
                 Clan? owner = village.Settlement.OwnerClan;
@@ -267,7 +267,7 @@ namespace WarAndEconomy.Economy.FirstChain {
             if (component == null || component.Village != village) {
                 return null;
             }
-            if (!string.Equals(village.StringId, _villageId, StringComparison.Ordinal)) {
+            if (!string.Equals(SettlementAddress(village), _villageId, StringComparison.Ordinal)) {
                 return null;
             }
             ItemObject? item = FindItem(ReservedItemId);
@@ -275,7 +275,7 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return null;
             }
             EquipmentElement pair = new(item);
-            return new SupplyLoadingContext(village.StringId, party.StringId,
+            return new SupplyLoadingContext(SettlementAddress(village), party.StringId,
                 CountPair(village.Settlement.ItemRoster, pair), CountPair(party.Party.ItemRoster, pair));
         }
 
@@ -485,12 +485,20 @@ namespace WarAndEconomy.Economy.FirstChain {
                     continue;
                 }
                 Town? bound = FindTownBySettlement(village.TradeBound);
-                int stock = iron != null
-                    ? CountPair(village.Settlement.ItemRoster, new EquipmentElement(iron)) : 0;
-                text.AppendLine("  " + village.StringId + ": bound=" + (bound?.StringId ?? "none")
-                    + ", owner=" + (village.Settlement.OwnerClan?.StringId ?? "none")
+                Settlement? settlement = village.Settlement;
+                int stock = 0;
+                if (iron != null && settlement != null) {
+                    stock = CountPair(settlement.ItemRoster, new EquipmentElement(iron));
+                }
+                string owner = "none";
+                if (settlement != null && settlement.OwnerClan != null) {
+                    owner = settlement.OwnerClan.StringId ?? "none";
+                }
+                text.AppendLine("  " + SettlementAddress(village) + ": bound=" + SettlementAddress(bound)
+                    + ", owner=" + owner
                     + ", ironStock=" + stock
-                    + (string.Equals(village.StringId, _villageId, StringComparison.Ordinal) ? " [assigned]" : ""));
+                    + (string.Equals(SettlementAddress(village), _villageId, StringComparison.Ordinal)
+                        ? " [assigned]" : ""));
             }
             return text.ToString();
         }
@@ -623,7 +631,31 @@ namespace WarAndEconomy.Economy.FirstChain {
             return EquipmentPrototypeCampaignBehavior.Count(roster, pair);
         }
 
-        /// <summary>Finds one loaded village by its stable string ID.</summary>
+        /// <summary>Reads the settlement string ID of one fief component.</summary>
+        /// <param name="fief">The village or town component, or null.</param>
+        /// <returns>The settlement string ID, or an empty string when unavailable.</returns>
+        /// <remarks>
+        /// In 1.5.7 the fief component <c>StringId</c> is the component ID (for example
+        /// <c>town_comp_B1</c>); every command, report, and saved address uses the settlement ID
+        /// (<c>town_B1</c>) read through <c>fief.Settlement</c>.
+        /// </remarks>
+        private static string SettlementAddress(SettlementComponent? fief) {
+            if (fief == null) {
+                return "";
+            }
+            Settlement? settlement = fief.Settlement;
+            if (settlement == null || settlement.StringId == null) {
+                return "";
+            }
+            return settlement.StringId;
+        }
+
+        /// <summary>Finds one loaded village by its settlement string ID.</summary>
+        /// <remarks>
+        /// In 1.5.7 <c>Village</c> is a fief component whose own <c>StringId</c> is the component ID
+        /// (for example <c>village_comp_B1_3</c>); commands and reports use the settlement ID
+        /// (<c>village_B1_3</c>), so the match goes through <c>village.Settlement</c>.
+        /// </remarks>
         private static Village? FindVillage(string villageId) {
             if (villageId.Length == 0) {
                 return null;
@@ -633,14 +665,22 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return null;
             }
             foreach (Village village in villages) {
-                if (village != null && string.Equals(village.StringId, villageId, StringComparison.Ordinal)) {
+                if (village == null) {
+                    continue;
+                }
+                Settlement? settlement = village.Settlement;
+                if (settlement != null && string.Equals(settlement.StringId, villageId, StringComparison.Ordinal)) {
                     return village;
                 }
             }
             return null;
         }
 
-        /// <summary>Finds one loaded town by its stable string ID.</summary>
+        /// <summary>Finds one loaded town by its settlement string ID.</summary>
+        /// <remarks>
+        /// As with villages, the match goes through the town settlement because the fief
+        /// component carries its own component ID.
+        /// </remarks>
         private static Town? FindTown(string townId) {
             if (townId.Length == 0) {
                 return null;
@@ -650,7 +690,11 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return null;
             }
             foreach (Town town in towns) {
-                if (town != null && string.Equals(town.StringId, townId, StringComparison.Ordinal)) {
+                if (town == null) {
+                    continue;
+                }
+                Settlement? settlement = town.Settlement;
+                if (settlement != null && string.Equals(settlement.StringId, townId, StringComparison.Ordinal)) {
                     return town;
                 }
             }

@@ -268,8 +268,11 @@ namespace WarAndEconomy.Economy.FirstChain {
         /// <param name="town">The candidate town from the native filter.</param>
         /// <returns>True only for the active phase, the selected town, and a real town.</returns>
         internal bool IsSmithyFilterAllowed(Town? town) {
-            return IsActive && town != null && town.IsTown
-                && string.Equals(town.StringId, _townId, StringComparison.Ordinal);
+            if (!IsActive || town == null || !town.IsTown) {
+                return false;
+            }
+            Settlement? settlement = town.Settlement;
+            return settlement != null && string.Equals(settlement.StringId, _townId, StringComparison.Ordinal);
         }
 
         /// <summary>Adds delivered items to the smithy input stock.</summary>
@@ -330,7 +333,12 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return false;
             }
             Town? town = FindTownBySettlement(settlement);
-            return town != null && string.Equals(town.StringId, _townId, StringComparison.Ordinal);
+            if (town == null) {
+                return false;
+            }
+            Settlement? townSettlement = town.Settlement;
+            return townSettlement != null
+                && string.Equals(townSettlement.StringId, _townId, StringComparison.Ordinal);
         }
 
         /// <summary>Checks whether the smithy town belongs to the player clan.</summary>
@@ -670,7 +678,11 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return "The building could not be added: " + exception.Message;
             }
             _phase = SmithyPhase.Active;
-            _townId = town.StringId;
+            Settlement? townSettlement = town.Settlement;
+            if (townSettlement == null || string.IsNullOrEmpty(townSettlement.StringId)) {
+                return "The town lost its settlement between validation and application.";
+            }
+            _townId = townSettlement.StringId;
             _recipeId = recipe.RecipeId;
             return "";
         }
@@ -783,9 +795,14 @@ namespace WarAndEconomy.Economy.FirstChain {
             return null;
         }
 
-        /// <summary>Finds one loaded town by its stable string ID.</summary>
-        /// <param name="townId">The town string ID, or empty.</param>
+        /// <summary>Finds one loaded town by its settlement string ID.</summary>
+        /// <param name="townId">The settlement string ID, or empty.</param>
         /// <returns>The town, or null.</returns>
+        /// <remarks>
+        /// In 1.5.7 <c>Town</c> is a fief component whose own <c>StringId</c> is the component ID
+        /// (for example <c>town_comp_B1</c>); commands and reports use the settlement ID
+        /// (<c>town_B1</c>), so the match goes through <c>town.Settlement</c>.
+        /// </remarks>
         private static Town? FindTown(string townId) {
             if (townId.Length == 0) {
                 return null;
@@ -795,7 +812,11 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return null;
             }
             foreach (Town town in towns) {
-                if (town != null && string.Equals(town.StringId, townId, StringComparison.Ordinal)) {
+                if (town == null) {
+                    continue;
+                }
+                Settlement? settlement = town.Settlement;
+                if (settlement != null && string.Equals(settlement.StringId, townId, StringComparison.Ordinal)) {
                     return town;
                 }
             }
