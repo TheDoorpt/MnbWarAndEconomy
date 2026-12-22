@@ -200,6 +200,7 @@ namespace WarAndEconomy.Equipment.Individual {
                     _revision = result.Revision;
                     _battlePending = record.BattlePending;
                     _records.AddRange(result.Records);
+                    NormalizeEquippedTroopIds();
                     _fault = "";
                     _loadPhase = IndividualStatePhase.Valid;
                     if (_battlePending) {
@@ -217,6 +218,26 @@ namespace WarAndEconomy.Equipment.Individual {
                     _fault = string.Join("; ", result.Reasons);
                     _loadPhase = IndividualStatePhase.RecoveryRequired;
                     break;
+            }
+        }
+
+        /// <summary>
+        /// Normalizes the troop type of equipped records loaded from older saves.
+        /// </summary>
+        /// <remarks>
+        /// Saves written before the upgrade commit synced record.TroopId keep the source troop on
+        /// records whose roster stack is already the target troop. The battle coordinator compares
+        /// record types against roster types per troop, so equipped records that still carry the
+        /// source type would block every battle, and the upgrade pool would offer the soldier for
+        /// a second upgrade. This deterministic compatibility rule is applied once at load; it is
+        /// a version-compatibility normalization, not a repair of a corrupted state.
+        /// </remarks>
+        private void NormalizeEquippedTroopIds() {
+            foreach (IndividualSoldierRecord record in _records) {
+                if (record.Slots != null && record.Slots.Count > 0
+                    && string.Equals(record.TroopId, FirstChainProfile.SourceTroopId, StringComparison.Ordinal)) {
+                    record.TroopId = FirstChainProfile.TargetTroopId;
+                }
             }
         }
 
@@ -380,6 +401,11 @@ namespace WarAndEconomy.Equipment.Individual {
                     }
                 }
                 record.LastMutationId = operationId;
+                // The roster stack becomes the target troop at commit, so the record must follow.
+                // The battle coordinator compares record troop types against roster types per
+                // troop; records that keep the source type while the roster holds infantrymen
+                // raise BattleAmbiguous and block the whole battle (2026-12-22 in-game runs).
+                record.TroopId = FirstChainProfile.TargetTroopId;
             }
             _revision = operationId;
         }

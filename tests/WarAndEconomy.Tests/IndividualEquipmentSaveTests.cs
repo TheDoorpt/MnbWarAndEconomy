@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using TaleWorlds.Core;
 using WarAndEconomy.Equipment.Individual;
+using WarAndEconomy.Items;
 using Xunit;
 
 namespace WarAndEconomy.Tests {
@@ -37,6 +38,87 @@ namespace WarAndEconomy.Tests {
             Assert.Equal(1, record.NextSoldierId);
             Assert.False(record.BattlePending);
             Assert.Equal("", record.Fault);
+        }
+
+        /// <summary>
+        /// The upgrade commit syncs the record troop type to the target troop.
+        /// </summary>
+        /// <remarks>
+        /// Regression for the 2026-12-22 battle runs: records that kept the source troop after an
+        /// upgrade made the battle coordinator see more target troops in the roster than records
+        /// of that type and refused the whole battle with BattleAmbiguous.
+        /// </remarks>
+        [Fact]
+        public void ApplyUpgrade_EquipsRecord_SyncsTroopIdToTarget() {
+            var behavior = ActiveProfile();
+            var cart = new List<RecruitmentCartEntry> {
+                new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20),
+                new RecruitmentCartEntry(FirstChainProfile.SourceTroopId, 20),
+            };
+            behavior.BeginRecruitment(cart, Counts(3, 0), 1000);
+            behavior.CompleteRecruitment(Counts(5, 0), 960);
+
+            ItemStackKey swordKey = ItemStackKey.Create("simple_sabre_sword_t2", "");
+            var elements = new Dictionary<ItemStackKey, EquipmentElement> {
+                [swordKey] = new EquipmentElement(new ItemObject("simple_sabre_sword_t2"), new ItemModifier()),
+            };
+            var plan = new SoldierAllocationPlan(1, new List<SlotAssignment>(),
+                new List<SlotAssignment> { new SlotAssignment(0, swordKey) },
+                new List<ItemStackKey>(), 100);
+            behavior.ApplyUpgrade(new List<SoldierAllocationPlan> { plan }, 7, elements);
+
+            Dictionary<string, object?> saved = Save(behavior);
+            IndividualStateRecord record = ReadRecord(saved);
+            Assert.NotNull(record.Records);
+            Assert.Equal(2, record.Records.Count);
+            Assert.Equal(FirstChainProfile.TargetTroopId, record.Records[0].TroopId);
+            // The untouched record keeps the source troop.
+            Assert.Equal(FirstChainProfile.SourceTroopId, record.Records[1].TroopId);
+        }
+
+        /// <summary>
+        /// Loading an older save with an equipped source-troop record normalizes it to the target.
+        /// </summary>
+        /// <remarks>
+        /// Saves written before the commit synced TroopId keep the source type on equipped records;
+        /// the deterministic load normalization keeps the battle reconciliation and the upgrade
+        /// pool correct for those saves without a manual repair step.
+        /// </remarks>
+        [Fact]
+        public void Load_EquippedSourceRecord_NormalizesTroopIdToTarget() {
+            var record = new IndividualSoldierRecord(7, FirstChainProfile.SourceTroopId,
+                IndividualSoldierState.Healthy,
+                new List<PersonalEquipmentSlot> {
+                    new PersonalEquipmentSlot(0, new EquipmentElement(new ItemObject("simple_sabre_sword_t2"),
+                        new ItemModifier()), "simple_sabre_sword_t2", ""),
+                },
+                3);
+            Dictionary<string, object?> saved = SaveRecords(new List<IndividualSoldierRecord> { record },
+                "test_scenario", 8);
+            var loaded = new IndividualEquipmentCampaignBehavior();
+            loaded.SyncData(new MemoryDataStore(saved, false));
+            Dictionary<string, object?> again = Save(loaded);
+            IndividualStateRecord restored = ReadRecord(again);
+            Assert.NotNull(restored.Records);
+            Assert.Single(restored.Records);
+            Assert.Equal(FirstChainProfile.TargetTroopId, restored.Records[0].TroopId);
+            Assert.Equal("", restored.Fault);
+        }
+
+        /// <summary>Loading an unequipped source record never touches its troop type.</summary>
+        [Fact]
+        public void Load_UnequippedSourceRecord_KeepsSourceTroopId() {
+            var record = new IndividualSoldierRecord(7, FirstChainProfile.SourceTroopId,
+                IndividualSoldierState.Healthy, new List<PersonalEquipmentSlot>(), 0);
+            Dictionary<string, object?> saved = SaveRecords(new List<IndividualSoldierRecord> { record },
+                "test_scenario", 8);
+            var loaded = new IndividualEquipmentCampaignBehavior();
+            loaded.SyncData(new MemoryDataStore(saved, false));
+            Dictionary<string, object?> again = Save(loaded);
+            IndividualStateRecord restored = ReadRecord(again);
+            Assert.NotNull(restored.Records);
+            Assert.Single(restored.Records);
+            Assert.Equal(FirstChainProfile.SourceTroopId, restored.Records[0].TroopId);
         }
 
         /// <summary>Activation on a fresh registry takes effect without a save/load round trip.</summary>
@@ -81,7 +163,9 @@ namespace WarAndEconomy.Tests {
             Assert.Single(restored.Records);
             IndividualSoldierRecord soldier = restored.Records[0];
             Assert.Equal(7, soldier.SoldierId);
-            Assert.Equal("imperial_recruit", soldier.TroopId);
+            // The load normalization moves an equipped source record to the target troop (plan §12.2
+            // compatibility rule); the dedicated Load_EquippedSourceRecord test covers it directly.
+            Assert.Equal(FirstChainProfile.TargetTroopId, soldier.TroopId);
             Assert.Equal(IndividualSoldierState.Healthy, soldier.State);
             Assert.Equal(3, soldier.LastMutationId);
             Assert.NotNull(soldier.Slots);

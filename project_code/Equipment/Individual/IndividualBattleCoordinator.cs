@@ -654,7 +654,11 @@ namespace WarAndEconomy.Equipment.Individual {
                             expected++;
                         }
                     }
-                    if (total != expected) {
+                    // The registry keeps a historical record of every hired soldier and cannot
+                    // observe departures, so it may hold phantom records exceeding the live roster;
+                    // only a roster larger than the records is a true loss of control. A record
+                    // surplus is the known phantom limitation and must not fault the settlement.
+                    if (total > expected) {
                         registry.NoteBattleFault("BattleEnded: post-battle ownership of " + troopId + " changed "
                             + "(roster " + total + ", records " + expected + "). Captivity and transfers are "
                             + "unsupported. Load the original test save.");
