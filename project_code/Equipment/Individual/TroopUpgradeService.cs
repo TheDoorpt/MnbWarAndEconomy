@@ -75,19 +75,28 @@ namespace WarAndEconomy.Equipment.Individual {
             var variant = new VariantSelection(selected.Signature, variants.MinClass, requirements);
 
             // Select the healthy supported records in the stable order of plan §9.6.
+            // The registry can hold phantom records when a soldier left the party (desertion,
+            // dismissal, death outside a battle removes the roster stack without a per-record
+            // event), so the upgradeable pool is capped by the live roster count (2026-12-22
+            // in-game run: 22 healthy records while the party held only a few recruits).
             var soldiers = behavior.Records
                 .Where(record => record.State == IndividualSoldierState.Healthy
                     && string.Equals(record.TroopId, FirstChainProfile.SourceTroopId, StringComparison.Ordinal))
                 .OrderBy(record => record.SoldierId)
                 .ToList();
+            int sourceRosterIndex = party.MemberRoster.FindIndexOfTroop(source);
+            int sourceRosterTotal = sourceRosterIndex >= 0 ? party.MemberRoster.GetElementNumber(sourceRosterIndex) : 0;
+            int sourceRosterWounded = sourceRosterIndex >= 0 ? party.MemberRoster.GetElementWoundedNumber(sourceRosterIndex) : -1;
+            int sourceRosterHealthy = sourceRosterWounded >= 0 ? sourceRosterTotal - sourceRosterWounded : 0;
+            if (soldiers.Count > sourceRosterHealthy) {
+                soldiers = soldiers.Take(sourceRosterHealthy).ToList();
+            }
             if (requestedCount < 1 || requestedCount > soldiers.Count) {
                 error = "CountOutOfRange:" + requestedCount + "; healthy tracked soldiers: " + soldiers.Count;
                 return false;
             }
-            int sourceIndex = party.MemberRoster.FindIndexOfTroop(source);
-            int sourceWounded = sourceIndex >= 0 ? party.MemberRoster.GetElementWoundedNumber(sourceIndex) : -1;
-            if (sourceWounded != 0) {
-                error = "WoundedSourceTroops:" + sourceWounded
+            if (sourceRosterWounded != 0) {
+                error = "WoundedSourceTroops:" + sourceRosterWounded
                     + "; the prototype upgrades healthy soldiers only.";
                 return false;
             }
@@ -131,8 +140,8 @@ namespace WarAndEconomy.Equipment.Individual {
                 error = "PriceRefused:" + priceCheck;
                 return false;
             }
-            int sourceTotal = sourceIndex >= 0 ? party.MemberRoster.GetElementNumber(sourceIndex) : 0;
-            int sourceXp = sourceIndex >= 0 ? party.MemberRoster.GetElementXp(sourceIndex) : 0;
+            int sourceTotal = sourceRosterIndex >= 0 ? party.MemberRoster.GetElementNumber(sourceRosterIndex) : 0;
+            int sourceXp = sourceRosterIndex >= 0 ? party.MemberRoster.GetElementXp(sourceRosterIndex) : 0;
             TroopUpgradeRejection xpCheck = TroopUpgradeCalculation.CheckLastStackXp(requestedCount,
                 sourceTotal, sourceXp > 0, out int effectiveCount);
             if (xpCheck != TroopUpgradeRejection.None) {
@@ -148,7 +157,7 @@ namespace WarAndEconomy.Equipment.Individual {
             int targetIndexInRoster = party.MemberRoster.FindIndexOfTroop(target);
             var snapshot = new TroopUpgradeSnapshot(selected.Signature,
                 BuildInventorySnapshot(allocation.Plans, inventory.Candidates),
-                sourceTotal, sourceWounded,
+                sourceTotal, sourceRosterWounded,
                 targetIndexInRoster >= 0 ? party.MemberRoster.GetElementNumber(targetIndexInRoster) : 0,
                 ReadHeroGold(), behavior.Revision);
             preview = new TroopUpgradePreview(FirstChainProfile.TargetTroopId, requestedCount,

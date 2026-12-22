@@ -154,15 +154,29 @@ namespace WarAndEconomy.Equipment.Individual {
         }
 
         /// <summary>Counts the healthy tracked soldiers in the stable order the planner uses.</summary>
+        /// <remarks>
+        /// The count is taken from the live party roster, not the registry records: registry
+        /// records can become phantom entries when a soldier leaves the party through desertion,
+        /// dismissal, or death outside a battle (the engine removes the roster stack without a
+        /// per-record event). The registry remains the source for the equipment of already
+        /// upgraded soldiers; the upgradeable source pool is whatever the party physically holds
+        /// (2026-12-22 in-game run: the registry showed 22 healthy records while the party held
+        /// only a few recruits after starvation desertions).
+        /// </remarks>
         private static int CountHealthy(IndividualEquipmentCampaignBehavior behavior) {
-            int count = 0;
-            foreach (IndividualSoldierRecord record in behavior.Records) {
-                if (record.State == IndividualSoldierState.Healthy
-                    && string.Equals(record.TroopId, FirstChainProfile.SourceTroopId, StringComparison.Ordinal)) {
-                    count++;
-                }
+            MobileParty? party = MobileParty.MainParty;
+            CharacterObject? source = FindTroop(FirstChainProfile.SourceTroopId);
+            if (party == null || source == null) {
+                return 0;
             }
-            return count;
+            int total = party.MemberRoster.FindIndexOfTroop(source) >= 0
+                ? party.MemberRoster.GetElementNumber(party.MemberRoster.FindIndexOfTroop(source))
+                : 0;
+            int wounded = party.MemberRoster.FindIndexOfTroop(source) >= 0
+                ? party.MemberRoster.GetElementWoundedNumber(party.MemberRoster.FindIndexOfTroop(source))
+                : 0;
+            int healthy = total - wounded;
+            return healthy > 0 ? healthy : 0;
         }
 
         /// <summary>Resolves the current campaign's registry behavior.</summary>
