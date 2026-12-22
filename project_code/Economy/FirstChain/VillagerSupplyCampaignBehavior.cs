@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Roster;
@@ -320,9 +321,10 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return;
             }
             EquipmentElement pair = new(item);
+            int villageIronAfter = CountPair(village.Settlement.ItemRoster, pair);
+            int carrierIronAfter = CountPair(party.Party.ItemRoster, pair);
             SupplyReservationOutcome outcome = SupplyRules.ComputeReservation(context.VillageIronBefore,
-                CountPair(village.Settlement.ItemRoster, pair), context.CarrierIronBefore,
-                CountPair(party.Party.ItemRoster, pair), _quota, out int reserved);
+                villageIronAfter, context.CarrierIronBefore, carrierIronAfter, _quota, out int reserved);
             if (outcome == SupplyReservationOutcome.Wait) {
                 return;
             }
@@ -339,7 +341,9 @@ namespace WarAndEconomy.Economy.FirstChain {
             _carrierPartyId = context.CarrierPartyId;
             _loadedDay = CurrentDay();
             Trace("Shipment " + _shipmentId + " reserved " + reserved + " " + ReservedItemId
-                + " on carrier " + _carrierPartyId + " on day " + _loadedDay + ".");
+                + " on carrier " + _carrierPartyId + " on day " + _loadedDay
+                + " (village iron " + context.VillageIronBefore + " -> " + villageIronAfter
+                + ", carrier iron " + context.CarrierIronBefore + " -> " + carrierIronAfter + ").");
         }
 
         /// <summary>Confirms the proven departure of the reserved carrier.</summary>
@@ -789,9 +793,20 @@ namespace WarAndEconomy.Economy.FirstChain {
         }
 
         /// <summary>Reads the current whole campaign day from the monotonic campaign clock.</summary>
-        /// <returns>The floored elapsed days; zero is a valid early day.</returns>
+        /// <returns>The floored elapsed days since the campaign start; zero before a campaign exists.</returns>
+        /// <remarks>
+        /// <c>ElapsedDaysUntilNow</c> measures the span between the receiver and now, so the day
+        /// counter must read it from the campaign time model's <c>CampaignStartTime</c>; reading it
+        /// from <c>CampaignTime.Now</c> is always zero (found in the 2026-12-22 in-game run).
+        /// </remarks>
         private static int CurrentDay() {
-            return (int)Math.Floor(CampaignTime.Now.ElapsedDaysUntilNow);
+            Campaign? campaign = Campaign.Current;
+            GameModels? models = campaign != null ? campaign.Models : null;
+            CampaignTimeModel? timeModel = models != null ? models.CampaignTimeModel : null;
+            if (timeModel == null) {
+                return 0;
+            }
+            return (int)Math.Floor(timeModel.CampaignStartTime.ElapsedDaysUntilNow);
         }
 
         /// <summary>Describes one party for diagnostics without requiring a mobile party.</summary>

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
@@ -603,9 +604,20 @@ namespace WarAndEconomy.Economy.FirstChain {
         }
 
         /// <summary>Reads the current whole campaign day from the monotonic campaign clock.</summary>
-        /// <returns>The floored elapsed days.</returns>
+        /// <returns>The floored elapsed days since the campaign start; zero before a campaign exists.</returns>
+        /// <remarks>
+        /// <c>ElapsedDaysUntilNow</c> measures the span between the receiver and now, so the day
+        /// counter must read it from the campaign time model's <c>CampaignStartTime</c>; reading it
+        /// from <c>CampaignTime.Now</c> is always zero (found in the 2026-12-22 in-game run).
+        /// </remarks>
         private static int CurrentDay() {
-            return (int)Math.Floor(CampaignTime.Now.ElapsedDaysUntilNow);
+            Campaign? campaign = Campaign.Current;
+            GameModels? models = campaign != null ? campaign.Models : null;
+            CampaignTimeModel? timeModel = models != null ? models.CampaignTimeModel : null;
+            if (timeModel == null) {
+                return 0;
+            }
+            return (int)Math.Floor(timeModel.CampaignStartTime.ElapsedDaysUntilNow);
         }
 
         /// <summary>Reads the available count of one item in a stock list.</summary>
