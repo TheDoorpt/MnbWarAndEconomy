@@ -209,6 +209,9 @@ SoldierId основного бойца: ещё нет (records=0; найм — 
 | T01а | startSession | Summer 1, 1084 | wae.debug on; wae.setup_chain village_B1_3 town_B1 | Профиль+кузня+поставка настраиваются | Профиль «активирован», но phase=Disabled (баг активации); после фикса — кузня готова, поставка отказана (владение) | коммит b0eb2d6 | FAIL → исправлено |
 | T01б | startSession | Summer 1, 1084 | gm.settlement.set_owner_clan town_B1 player_faction; повтор setup_chain | Владение парой; идемпотентность | Город передан; деревня унаследовала владельца; «Profile: already active. Smithy: ready. Supply: assigned» | вывод консоли | PASS |
 | T01в | WAE2_CONFIGURED | Summer 1, 1084 | Вещи варианта 1; сохранение | 5 вещей в отряде; сейв создан | itemCount=6 (+стартовый grain); WAE2_CONFIGURED записан | list_saves | PASS |
+| Round-trip | WAE2_CONFIGURED | Summer 1, 1084 | Загрузка сохранённой настройки | Кузня Active, здание на месте | `SMITHY FAULT: SmithyTown not loaded` — `SyncData` до инициализации мира (`AllTowns=0`); проверки отложены до `OnGameLoadFinishedEvent` | коммит f2f25fe; research save_load_round_trip | FAIL → исправлено |
+| Round-trip здание | WAE2_CONFIGURED | Summer 1, 1084 | Загрузка после отложенных проверок | Здание кузни на месте | `SmithyBuilding: found 0` — движок не персистентен для рантайм-`Building`; ванильный уровень пережил round-trip (каменотёс 1→сохр→1), наше нет; восстановление здания из записи | коммит f2f25fe; research save_load_round_trip | FAIL → исправлено |
+| Round-trip (после фикса) | WAE2_CONFIGURED | Summer 1, 1084 | Загрузка + повтор setup_chain | Кузня Active, здание восстановлено, без дублей | `phase=Active`, trace «re-created the single building», повтор setup_chain «Smithy: ready», fault нет | вывод консоли | PASS |
 
 Не заполнять «Получено» ожидаемым результатом заранее.
 
