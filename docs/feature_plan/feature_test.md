@@ -136,25 +136,37 @@
 ### 2.1. Заполнить перед первым тестом
 
 ```text
-Дата и время:
-Проверяющий:
-Версия Bannerlord / источник версии:
-Версия/идентификатор сборки WarAndEconomy:
-Commit, если есть; иначе дата/хеш DLL:
-Конфигурация: Debug/Release, используемая цель:
-Список включённых модулей и их порядок:
-Профиль сохранения: новая тестовая кампания:
-Исходный слот:
-Источник village ID:
-Административная привязка Bound:
-Текущий TradeBound:
-Город-получатель ID:
-Фактический владелец источника/получателя:
-Кузня: type ID, level, количество экземпляров:
-Recipe ID и считанные параметры:
-Квота рейса:
-Выбранный вариант infantryman:
-SoldierId основного бойца:
+Дата и время: 2026-12-22, ~15:20–15:40 (локальное)
+Проверяющий: агент через мост GABS; кампанию создал пользователь
+Версия Bannerlord / источник версии: 1.5.7 (SubModule.xml Native)
+Версия/идентификатор сборки WarAndEconomy: v0.0.1.0, ветка dev
+Commit, если есть; иначе дата/хеш DLL: 8d7854b + b0eb2d6 + b1cfe73;
+  DLL 22.12.2026 15:23:17 (после трёх игровых исправлений)
+Конфигурация: Debug/Release, используемая цель: Debug, установлены
+  обе цели (net472 + net6.0)
+Список включённых модулей и их порядок: Harmony, ButterLib,
+  UIExtenderEx, MBOptionScreen, Native, SandBoxCore, CustomBattle,
+  Sandbox, StoryMode, BirthAndDeath, WarAndEconomy,
+  Bannerlord.GameMaster, Bannerlord.GABS (порядок из
+  Start-BannerlordMcp.ps1)
+Профиль сохранения: новая тестовая кампания (герой "test",
+  клан chainFeature / player_faction, независимый)
+Исходный слот: startSession (автосейв старта кампании)
+Источник village ID: village_B1_3 (Beglomuar, VillageType.iron_mine)
+Административная привязка Bound: Settlement.town_B1
+Текущий TradeBound: town_B1 (Marunath) — совпадает
+Город-получатель ID: town_B1 (Marunath)
+Фактический владелец источника/получателя: player_faction (после
+  gm.settlement.set_owner_clan town_B1 player_faction; владение
+  деревни производно от привязанного города — проверено в игре)
+Кузня: type ID wae_town_smithy, level 1, 1 экземпляр в town_B1
+  (добавлен wae.setup_chain)
+Recipe ID и считанные параметры: wae_iron_to_test_sword
+  (Bound recipes: 1; errors: 0)
+Квота рейса: 1
+Выбранный вариант infantryman: 1 (вещи добавлены: щит, головной,
+  тело, обувь, перчатки; меч даёт цепочка)
+SoldierId основного бойца: ещё нет (records=0; найм — T02)
 ```
 
 Если сборку заменили, записать новый паспорт.
@@ -192,7 +204,11 @@ SoldierId основного бойца:
 
 | Тест | Слот | Время кампании | Действие | Ожидалось | Получено | Отчёт/скриншот | Статус |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T00 | … | … | … | … | … | … | NOT RUN |
+| Подготовка | startSession | Summer 1, 1084 | Загрузка мода | Мод грузится | Краш: HarmonyException «Parameter "type" not found» (SmithyFilterPatch); исправлено, имя buildingType | лог ModLogs default20261222; коммит 8d7854b | PASS (после фикса) |
+| T00 | startSession | Summer 1, 1084 | wae.help, wae.chain_status, wae.chain_candidates, wae.individual_registry | Команды читаются, статус понятен | 21 команда, help совпадает с реализацией; status/registry читаемы; кандидаты — железные деревни | вывод консоли в сессии | PASS |
+| T01а | startSession | Summer 1, 1084 | wae.debug on; wae.setup_chain village_B1_3 town_B1 | Профиль+кузня+поставка настраиваются | Профиль «активирован», но phase=Disabled (баг активации); после фикса — кузня готова, поставка отказана (владение) | коммит b0eb2d6 | FAIL → исправлено |
+| T01б | startSession | Summer 1, 1084 | gm.settlement.set_owner_clan town_B1 player_faction; повтор setup_chain | Владение парой; идемпотентность | Город передан; деревня унаследовала владельца; «Profile: already active. Smithy: ready. Supply: assigned» | вывод консоли | PASS |
+| T01в | WAE2_CONFIGURED | Summer 1, 1084 | Вещи варианта 1; сохранение | 5 вещей в отряде; сейв создан | itemCount=6 (+стартовый grain); WAE2_CONFIGURED записан | list_saves | PASS |
 
 Не заполнять «Получено» ожидаемым результатом заранее.
 
@@ -255,20 +271,23 @@ TradeBound совпадают. Команды подготовки: `wae.setup_c
 Если это долго получать обычной игрой, допускается отдельная явно
 зафиксированная подготовка владения штатными отладочными средствами,
 но только после проверки реального синтаксиса соответствующей версии.
-Проверенный синтаксис (2026-12-22, по локальным данным версий):
 
-- ванильная команда `campaign.give_settlement_to_player <Settlement>` —
-  только город/замок, деревню отклоняет («Settlement must be castle or
-  town»); подходит для `Marunath` как резервный вариант;
-- мод GameMaster (BLGM, игрок подтвердил использование):
-  `gm.settlement.set_owner <settlement> <hero>` и
-  `gm.settlement.set_owner_clan <settlement> <clan>` — синтаксис
-  подтверждён по документации установленного мода; для деревни
-  используется вариант с кланом (`player`).
+**Фактический результат проверки (2026-12-22, игра 1.5.7 + BLGM v1.4.5.1):**
 
-Установленная в Workshop версия BLGM — v1.4.5.1 при игре 1.5.7; если
-её команды не сработают, зафиксировать BLOCKED подготовки владения и
-согласовать другой путь ( Nexus-версия 1.5.5 или обычная игра).
+- ванильная `campaign.give_settlement_to_player` и обе команды BLGM
+  (`gm.settlement.set_owner`, `gm.settlement.set_owner_clan`) работают
+  только с городами/замками; для деревни BLGM ответил «has no town likely
+  because it is not a castle of city»;
+- **владение деревни производно от владельца привязанного города**: после
+  передачи `town_B1` клану игрока деревня `village_B1_3` сама получила
+  `ownerClan=chainFeature` (проверено через состояние кампании и
+  `wae.chain_candidates` — `owner=player_faction [assigned]`);
+- фактическая подготовка: `gm.settlement.set_owner_clan town_B1
+  player_faction` (клан игрока в тестовой кампании — `player_faction`,
+  имя `chainFeature`), затем `wae.setup_chain village_B1_3 town_B1`;
+- команды BLGM доступны только если мод загружен: стартовый скрипт моста
+  `tools/bannerlord-mcp/Start-BannerlordMcp.ps1` дополнён модулем
+  `Bannerlord.GameMaster` (коммит 5e68c39).
 
 После подготовки убедиться, что:
 
