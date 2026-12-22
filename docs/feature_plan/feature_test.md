@@ -1,4 +1,4 @@
-﻿﻿﻿# Этап 2. Подробный план игровой проверки первой экономической цепочки
+﻿﻿﻿﻿﻿# Этап 2. Подробный план игровой проверки первой экономической цепочки
 
 Дата: **2026-12-19**, обновлён **2026-12-21**.
 
@@ -235,6 +235,8 @@ SoldierId основного бойца: ещё нет (records=0; найм — 
 | B07 (гибель и общий пул) | тот же бой | Summer 16, 1084 | Погибшие учтённые бойцы → пул трофеев | Слоты погибших в пуле ровно по одному; доля по выжившим | 4 Killed (soldier 2, 3, 5 — infantryman; soldier 8 — recruit); после лута: soldier 5 → **Transferred** (pointed falchion + decorated plate boots в инвентаре игрока), soldier 2 → **Transferred**, soldier 3 → **Discarded**, soldier 8 (пустой) → **Discarded**; слоты Transferred=0 (ушли из комплекта), каждый предмет ровно один раз; доля выживших применена | `wae.individual_registry` states; inventory; loot screen | PASS |
 | B08 (нет повторных трофеев) | WAE2_BATTLE1 | Summer 16, 1084 | Сохранить после боя, проверить инвентарь | Нет второго экземпляра тех же вещей | Инвентарь: pointed_falchion_sword_t4 x1, decorated_imperial_boots x1 (по одному); roster 3 Infantryman + 1 Recruit выжили; settled не пересчитан (binding journal сброшен после settlement) | WAE2_BATTLE1; inventory | PASS (round-trip загрузки — отдельно) |
 | B03 (неэкипированный recruit) | тот же бой | Summer 16, 1084 | Recruit в бою без шаблоного комплекта | Recruit не получил вил/меч из шаблона | soldier 8 (recruit) погиб — kit_report и лут не показали у него никаких шаблонных вещей; выживший recruit (1) без снаряжения в roster; SpawnVerify не выдал fault по пустым записям | roster; kit_report; loot screen | PASS |
+| B10 (следующий бой после round-trip) | WAE2_B10_PRE → WAE2_BATTLE2 | Summer 16, 1084 | Загрузить WAE2_BATTLE1, войти во второй полевой бой 4v6 | Новые дескрипторы, те же SoldierId и комплекты, вещи не списаны повторно | Привязка: **4 bindings**, seed 300979–300982 (в первом бою 300780–300787 — descriptors новые); soldier 1/4/6 — те же комплекты (star_falchion / cleaver / broad_falchion) до и после; soldier 7 (recruit) снова пустой; fault нет; roster после: 3 Infantryman (1 ранен) | `wae.battle_status` до/после; kit_report; WAE2_BATTLE2 | PASS |
+| B06 (ранение) | WAE2_BATTLE2 | Summer 16, 1084 | Ранение учтённого бойца (soldier 4), не гибели | Состояние Wounded, комплект остался, вещи не в пуле погибших | soldier 4: `state=Wounded slots=6` (комплект цел: cleaver + round shield + все 6 слотов); вещи не попали в трофеи (inventory без изменений); раненый не переведён в DeadPendingLoot | `wae.individual_registry`; kit_report | PASS |
 Не заполнять «Получено» ожидаемым результатом заранее.
 
 ## 3. Контрольные сохранения
