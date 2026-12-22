@@ -24,6 +24,7 @@ namespace WarAndEconomy.Equipment {
                 + "wae.equipment_variants [troop_id] (read-only battle variants and slot requirements; default imperial_infantryman)\n"
                 + "wae.individual_inventory [troop_id] (read-only first-chain inventory read; default imperial_infantryman)\n"
                 + "wae.individual_registry (read-only individual equipment registry and its load phase)\n"
+                + "wae.kit_report (read-only exact item and modifier of every equipped slot)\n"
                 + "wae.activate_first_chain (requires wae.debug on; activates the recruit->infantryman profile on an idle map)\n"
                 + "wae.setup_chain <villageStringId> <townStringId> (requires wae.debug on; enables the profile, the smithy, and the assignment together)\n"
                 + "wae.setup_smithy <townStringId> [recipeId] (requires wae.debug on; sets up the test smithy in one town)\n"

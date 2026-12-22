@@ -42,6 +42,38 @@ namespace WarAndEconomy.Equipment.Individual {
             return behavior != null ? behavior.Describe() : "No active individual registry behavior.";
         }
 
+        /// <summary>Reports the exact item of every equipped slot of every tracked record.</summary>
+        /// <param name="arguments">An empty list; this diagnostic accepts no arguments.</param>
+        /// <returns>A per-soldier slot report, or the usage and the not-found diagnostic.</returns>
+        /// <remarks>
+        /// This read-only report is the visual and acceptance evidence for the kit contents
+        /// (plan §8 B01): unlike wae.individual_registry it prints the exact item and modifier
+        /// per slot, so distinct kits can be told apart in the console and against the battle
+        /// journal.
+        /// </remarks>
+        [CommandLineFunctionality.CommandLineArgumentFunction("kit_report", "wae")]
+        public static string KitReport(List<string> arguments) {
+            if (arguments != null && arguments.Count != 0) {
+                return "Usage: wae.kit_report";
+            }
+            IndividualEquipmentCampaignBehavior? behavior = GetBehavior();
+            if (behavior == null) {
+                return "No active individual registry behavior.";
+            }
+            var text = new StringBuilder();
+            foreach (IndividualSoldierRecord record in behavior.Records) {
+                if (record.Slots == null || record.Slots.Count == 0) {
+                    continue;
+                }
+                text.AppendLine($"soldier {record.SoldierId}: troop={record.TroopId} state={record.State}");
+                foreach (PersonalEquipmentSlot slot in record.Slots) {
+                    text.AppendLine($"  slot {slot.SlotIndex}: {slot.ItemId}"
+                        + (slot.ModifierId.Length != 0 ? $" mod={slot.ModifierId}" : ""));
+                }
+            }
+            return text.Length != 0 ? text.ToString() : "No equipped records.";
+        }
+
         /// <summary>Activates the first-chain profile after the debug gate and scope checks pass.</summary>
         /// <param name="arguments">An empty list; this command accepts no arguments.</param>
         /// <returns>The activation result, the refusal reason, or the command usage.</returns>
