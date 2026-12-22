@@ -158,6 +158,43 @@ namespace WarAndEconomy.Tests {
             Assert.Contains("UnsupportedSlot:10:banner_template", string.Join(";", variant.Rejections));
         }
 
+        /// <summary>A tier-less template item keeps the variant available as a replaceable slot.</summary>
+        /// <remarks>
+        /// The real 1.5.7 data marks the imperial infantryman template boots, gloves, and scarf as
+        /// civilian and tier-less (class 0); the first reader rejected every variant with
+        /// InvalidItemClass, so no upgrade could ever run. The 2026-12-22 in-game acceptance run
+        /// found this. The slot stays a known-kind requirement that a same-kind replacement of the
+        /// target minimum class fills; the class-0 fact remains on the slot for reports. The offline
+        /// item has no tier model, so it stays at the engine's first enum value (class 1); the
+        /// class-0 mapping itself is covered by the ExtractClass tests and the in-game diagnostics.
+        /// </remarks>
+        [Fact]
+        public void Read_TierlessTemplateItem_KeepsVariantAvailableAsReplaceableSlot() {
+            var equipment = new TaleWorlds.Core.Equipment();
+            equipment[EquipmentTestFixtures.LegSlot] =
+                new EquipmentElement(ArmorItem("empire_horseman_boots", ItemObject.ItemTypeEnum.LegArmor));
+            VariantRead variant = SingleVariant(equipment);
+            Assert.True(variant.IsAvailable);
+            Assert.Empty(variant.Rejections);
+            VariantSlot slot = Assert.Single(variant.Slots);
+            Assert.Equal(EquipmentTestFixtures.LegSlot, slot.SlotIndex);
+            Assert.Equal(EquipmentKind.LegArmor, slot.Kind);
+        }
+
+        /// <summary>Creates an offline armor item whose type field is set like the game deserialization.</summary>
+        /// <remarks>
+        /// The armor kinds need no weapon component; the item stays tier-less offline, which is the
+        /// exact class-0 case the reader must treat as a replaceable template slot.
+        /// </remarks>
+        private static ItemObject ArmorItem(string itemId, ItemObject.ItemTypeEnum itemType) {
+            var item = new ItemObject(itemId);
+            FieldInfo? typeField = typeof(ItemObject).GetField("Type",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.NotNull(typeField);
+            typeField.SetValue(item, itemType);
+            return item;
+        }
+
         /// <summary>E15: a weapon without a primary weapon component never counts as a sword.</summary>
         [Fact]
         public void ExtractKind_WeaponWithoutComponent_IsUnknown() {

@@ -10,7 +10,9 @@ namespace WarAndEconomy.Equipment.Individual {
     /// <param name="SlotIndex">The zero-based equipment index of the slot.</param>
     /// <param name="TemplateItemId">The stable string ID of the template item.</param>
     /// <param name="Kind">The recognized item kind; unknown kinds make the variant unavailable.</param>
-    /// <param name="TemplateClass">The recognized template item class 1..6, or 0 when invalid.</param>
+    /// <param name="TemplateClass">The recognized template item class 1..6, or 0 when the template
+    /// item has no tier; a class-0 template makes the slot a replaceable requirement, never a
+    /// rejection.</param>
     /// <param name="TemplateValue">The base value of the template item, for explanation only.</param>
     /// <param name="WeaponModeCount">The number of weapon modes of the template item.</param>
     internal readonly record struct VariantSlot(int SlotIndex, string TemplateItemId, EquipmentKind Kind,
@@ -19,8 +21,9 @@ namespace WarAndEconomy.Equipment.Individual {
     /// <summary>One read battle variant with its slot requirements and availability diagnostics.</summary>
     /// <remarks>
     /// A variant is available only when every non-empty slot is supported and every extracted fact is
-    /// valid; a variant below the minimum class is still available because a same-kind replacement may
-    /// fill the slot, while malformed data makes the whole variant unavailable.
+    /// valid; a template below the minimum class, or without any tier, is still available because a
+    /// same-kind replacement may fill the slot, while malformed data (an unknown kind, an unsupported
+    /// slot, an empty variant) makes the whole variant unavailable.
     /// </remarks>
     internal sealed class VariantRead {
         /// <summary>Creates one variant read result.</summary>
@@ -170,9 +173,11 @@ namespace WarAndEconomy.Equipment.Individual {
                     rejections.Add("UnknownItemKind:" + slot + ":" + item.StringId);
                 }
                 int itemClass = EquipmentRequirementRules.ExtractClass(item);
-                if (itemClass == 0) {
-                    rejections.Add("InvalidItemClass:" + slot + ":" + item.StringId);
-                }
+                // A template item without a valid tier (the game marks many troop template pieces
+                // civilian and tier-less; the 2026-12-22 in-game run rejected every infantryman
+                // variant this way) never blocks the variant: the kind stays a known-slot
+                // requirement that a same-kind replacement of the target minimum class fills,
+                // exactly like a below-minimum template. Class 0 remains on the slot for reports.
                 slots.Add(new VariantSlot(slot, item.StringId, kind, itemClass, item.Value,
                     EquipmentRequirementRules.ExtractWeaponModeCount(item)));
                 signatureParts.Add(slot + ">" + item.StringId);
@@ -199,11 +204,13 @@ namespace WarAndEconomy.Equipment.Individual {
             foreach (VariantRead variant in read.Variants) {
                 text.AppendLine($"variant {variant.Index} {(variant.IsAvailable ? "available" : "UNAVAILABLE")} {variant.Signature}");
                 foreach (VariantSlot slot in variant.Slots) {
-                    string belowMinimum = slot.TemplateClass > 0 && slot.TemplateClass < read.MinClass
-                        ? " (template below minimum class; a same-kind replacement may fill the slot)"
-                        : "";
+                    string note = slot.TemplateClass == 0
+                        ? " (template has no tier; a same-kind replacement must fill the slot)"
+                        : slot.TemplateClass < read.MinClass
+                            ? " (template below minimum class; a same-kind replacement may fill the slot)"
+                            : "";
                     text.AppendLine($"  slot {slot.SlotIndex}: {slot.TemplateItemId} kind={slot.Kind}"
-                        + $" class={slot.TemplateClass} value={slot.TemplateValue} modes={slot.WeaponModeCount}{belowMinimum}");
+                        + $" class={slot.TemplateClass} value={slot.TemplateValue} modes={slot.WeaponModeCount}{note}");
                 }
                 foreach (string rejection in variant.Rejections) {
                     text.AppendLine("  REJECTED: " + rejection);
