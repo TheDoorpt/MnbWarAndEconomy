@@ -41,6 +41,7 @@ namespace WarAndEconomy.Economy.FirstChain {
         private int _producedAmount;
         private int _producedRemainder;
         private long _nextShipmentId = 1;
+        private bool _pendingWorldVerification;
 
         /// <summary>The reserved item of the test chain.</summary>
         internal const string ReservedItemId = "iron";
@@ -58,6 +59,42 @@ namespace WarAndEconomy.Economy.FirstChain {
             CampaignEvents.OnLootDistributedToPartyEvent.AddNonSerializedListener(this, OnLootDistributed);
             CampaignEvents.MobilePartyDestroyed.AddNonSerializedListener(this, OnPartyDestroyed);
             CampaignEvents.OnItemProducedEvent.AddNonSerializedListener(this, OnItemProduced);
+            CampaignEvents.OnGameLoadFinishedEvent.AddNonSerializedListener(this, OnGameLoadFinished);
+        }
+
+        /// <summary>Verifies the address of a loaded active trip once the world is ready.</summary>
+        /// <remarks>
+        /// The native <see cref="CampaignBehaviorBase.SyncData"/> runs before the settlement world
+        /// is populated (an in-game load reported an empty town list), so the trip address check is
+        /// deferred to this event, which the game raises after the world is initialized
+        /// (plan §14.5 and R4 §9).
+        /// </remarks>
+        private void OnGameLoadFinished() {
+            if (!_pendingWorldVerification) {
+                return;
+            }
+            _pendingWorldVerification = false;
+            if (!string.IsNullOrEmpty(_fault) || _villageId.Length == 0) {
+                return;
+            }
+            if (_phase != SupplyPhase.InTransit && _phase != SupplyPhase.Loaded) {
+                return;
+            }
+            Village? village = FindVillage(_villageId);
+            if (village == null) {
+                Fault("SupplyAddress: the source village '" + _villageId + "' is not loaded.");
+                return;
+            }
+            Town? bound = FindTownBySettlement(village.TradeBound);
+            if (!string.Equals(SettlementAddress(bound), _receiverTownId, StringComparison.Ordinal)) {
+                Fault("SupplyAddress: the TradeBound of '" + _villageId + "' changed; the trip keeps its "
+                    + "address but delivery is blocked. Load the original test save.");
+            }
+            MobileParty? carrier = FindParty(_carrierPartyId);
+            if (carrier == null && _phase == SupplyPhase.InTransit) {
+                Fault("SupplyCarrier: the carrier party of the trip in transit is not found; the outcome is "
+                    + "uncertain, no compensation. Load the original test save.");
+            }
         }
 
         /// <summary>Saves or loads the flat supply record and validates the loaded state.</summary>
@@ -122,23 +159,9 @@ namespace WarAndEconomy.Economy.FirstChain {
                 return;
             }
             // Plan §14.5 and R4 §9: a loaded trip re-verifies its address, never re-dispatches.
-            if (_phase == SupplyPhase.InTransit || _phase == SupplyPhase.Loaded) {
-                Village? village = FindVillage(_villageId);
-                if (village == null) {
-                    Fault("SupplyAddress: the source village '" + _villageId + "' is not loaded.");
-                    return;
-                }
-                Town? bound = FindTownBySettlement(village.TradeBound);
-                if (!string.Equals(SettlementAddress(bound), _receiverTownId, StringComparison.Ordinal)) {
-                    Fault("SupplyAddress: the TradeBound of '" + _villageId + "' changed; the trip keeps its "
-                        + "address but delivery is blocked. Load the original test save.");
-                }
-                MobileParty? carrier = FindParty(_carrierPartyId);
-                if (carrier == null && _phase == SupplyPhase.InTransit) {
-                    Fault("SupplyCarrier: the carrier party of the trip in transit is not found; the outcome is "
-                        + "uncertain, no compensation. Load the original test save.");
-                }
-            }
+            // The address check needs the populated settlement world, which the native load does
+            // not provide yet; defer it to OnGameLoadFinishedEvent.
+            _pendingWorldVerification = true;
         }
 
         /// <summary>Validates the whole assignment setup without changing state (plan §14.1).</summary>
