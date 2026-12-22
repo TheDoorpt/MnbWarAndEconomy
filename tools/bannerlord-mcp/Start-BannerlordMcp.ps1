@@ -32,6 +32,7 @@ $modules = @(
     'StoryMode',
     'BirthAndDeath',
     'WarAndEconomy',
+    'Bannerlord.GameMaster',
     'Bannerlord.GABS'
 )
 $resolvedModules = @(Resolve-BannerlordModules -GameDirectory $GameDirectory -ModuleIds $modules)
