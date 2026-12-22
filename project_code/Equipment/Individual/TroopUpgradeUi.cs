@@ -72,6 +72,12 @@ namespace WarAndEconomy.Equipment.Individual {
         }
 
         /// <summary>Handles the variant selection; a stale window or step is ignored.</summary>
+        /// <remarks>
+        /// One soldier is upgraded per operation (plan §11.1, quota 1), so the variant choice
+        /// moves straight to the summary with a fixed quantity of one; the quantity step was
+        /// removed because the native engine does not re-render a second inquiry over the first
+        /// (2026-12-22 in-game run). Mass upgrade stays available through the console path.
+        /// </remarks>
         private static void OnVariantSelected(TroopUpgradeUiSession session, List<InquiryElement> selected) {
             if (selected == null || selected.Count != 1) {
                 OnFlowClosed(session);
@@ -85,57 +91,9 @@ namespace WarAndEconomy.Equipment.Individual {
                 "variant#" + index, session.MaxQuantity)) {
                 return;
             }
-            ShowQuantityStep(session);
-        }
-
-        /// <summary>Shows the quantity inquiry from 1 to the displayed maximum.</summary>
-        private static void ShowQuantityStep(TroopUpgradeUiSession session) {
-            var elements = new List<InquiryElement>();
-            for (int quantity = 1; quantity <= session.MaxQuantity; quantity++) {
-                elements.Add(new InquiryElement(quantity, quantity.ToString(), null));
-            }
-            var data = new MultiSelectionInquiryData("Squad equipment",
-                "How many tracked soldiers to upgrade in one operation?",
-                elements, true, 1, 1, "Confirm", "Back",
-                selected => OnQuantitySelected(session, selected), selected => OnBackRequested(session), "", true);
-            MBInformationManager.ShowMultiSelectionInquiry(data, true, true);
-        }
-
-        /// <summary>Handles the quantity choice; going back resets the selection through the session.</summary>
-        private static void OnQuantitySelected(TroopUpgradeUiSession session, List<InquiryElement> selected) {
-            if (selected == null || selected.Count != 1) {
-                OnFlowClosed(session);
-                return;
-            }
-            if (!(selected[0].Identifier is int quantity)) {
-                OnFlowClosed(session);
-                return;
-            }
-            if (!session.AcceptQuantity(session.WindowNumber, TroopUpgradeUiStep.Quantity, quantity)) {
-                return;
-            }
+            // Quantity is fixed at one for the UI flow; move directly to the summary.
+            session.AcceptQuantity(session.WindowNumber, TroopUpgradeUiStep.Quantity, 1);
             ShowSummaryStep(session);
-        }
-
-        /// <summary>Handles the back button on the quantity step; the session resets the selection.</summary>
-        private static void OnBackRequested(TroopUpgradeUiSession session) {
-            if (!session.AcceptQuantityBack(session.WindowNumber, TroopUpgradeUiStep.Quantity)) {
-                OnFlowClosed(session);
-                return;
-            }
-            IndividualEquipmentCampaignBehavior? behavior = GetBehavior();
-            CharacterObject? target = behavior != null ? FindTroop(FirstChainProfile.TargetTroopId) : null;
-            if (target == null) {
-                OnFlowClosed(session);
-                return;
-            }
-            EquipmentVariantRead variants = EquipmentVariantReader.ReadFromGame(target);
-            List<VariantRead> available = variants.Variants.Where(variant => variant.IsAvailable).ToList();
-            if (available.Count == 0) {
-                OnFlowClosed(session);
-                return;
-            }
-            ShowVariantStep(session, available, session.MaxQuantity);
         }
 
         /// <summary>Shows the final summary with the explicit confirm and cancel buttons.</summary>
@@ -183,17 +141,22 @@ namespace WarAndEconomy.Equipment.Individual {
             return 0;
         }
 
-        /// <summary>Describes one variant with its template slots for the selection list.</summary>
+        /// <summary>Describes one variant with a short readable label for the selection list.</summary>
+        /// <remarks>
+        /// The full template ItemId list is too long for the native multi-selection row and
+        /// overlaps neighbouring elements (2026-12-22 in-game run); the label now names the
+        /// variant number, the slot count, and the minimum item class, which fits one row.
+        /// The exact item list stays available in the summary and `wae.equipment_variants`.
+        /// </remarks>
         private static string DescribeVariant(VariantRead variant) {
-            var text = new StringBuilder("Variant " + (variant.Index + 1) + ": ");
-            for (int slotIndex = 0; slotIndex < variant.Slots.Count; slotIndex++) {
-                if (slotIndex > 0) {
-                    text.Append(", ");
+            int minClass = 0;
+            foreach (VariantSlot slot in variant.Slots) {
+                if (slot.TemplateClass > minClass) {
+                    minClass = slot.TemplateClass;
                 }
-                VariantSlot slot = variant.Slots[slotIndex];
-                text.Append(slot.TemplateItemId);
             }
-            return text.ToString();
+            return "Variant " + (variant.Index + 1) + ": " + variant.Slots.Count
+                + " slots, min class " + minClass;
         }
 
         /// <summary>Describes the full preview for the confirmation summary.</summary>
