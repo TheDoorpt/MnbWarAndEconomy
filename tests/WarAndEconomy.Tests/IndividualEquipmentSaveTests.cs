@@ -39,6 +39,29 @@ namespace WarAndEconomy.Tests {
             Assert.Equal("", record.Fault);
         }
 
+        /// <summary>Activation on a fresh registry takes effect without a save/load round trip.</summary>
+        [Fact]
+        public void ActivateProfile_FreshRegistry_TakesEffectImmediately() {
+            var behavior = new IndividualEquipmentCampaignBehavior();
+            Assert.False(behavior.IsProfileActive);
+            string result = behavior.ActivateProfile(FirstChainProfile.Id);
+            Assert.Contains("activated", result);
+            Assert.True(behavior.IsProfileActive);
+            Assert.True(behavior.IsReady);
+            Assert.Equal(1, behavior.Revision);
+        }
+
+        /// <summary>A repeated activation of the same scenario keeps the registry active and stable.</summary>
+        [Fact]
+        public void ActivateProfile_SameScenarioAgain_StaysActiveWithoutNewRevision() {
+            var behavior = new IndividualEquipmentCampaignBehavior();
+            behavior.ActivateProfile(FirstChainProfile.Id);
+            string result = behavior.ActivateProfile(FirstChainProfile.Id);
+            Assert.Contains("already active", result);
+            Assert.True(behavior.IsProfileActive);
+            Assert.Equal(1, behavior.Revision);
+        }
+
         /// <summary>Round-trips a valid filled registry with exact slots and control IDs.</summary>
         [Fact]
         public void SyncData_FilledRegistry_RoundTripsRecordsAndSlots() {

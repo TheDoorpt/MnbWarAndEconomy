@@ -225,7 +225,10 @@ namespace WarAndEconomy.Equipment.Individual {
         /// <returns>The confirmation message for the console.</returns>
         /// <remarks>
         /// The caller must have checked the debug gate, mode exclusivity, and the absence of
-        /// supported troops in the main party (plan §10.2); this method only stores the profile.
+        /// supported troops in the main party (plan §10.2). The activation stores the profile
+        /// and moves the registry straight to the valid phase, so it takes effect in the same
+        /// session; a save/load round trip is not required (regression: the first in-game run
+        /// reported success while IsProfileActive stayed false until a reload).
         /// </remarks>
         internal string ActivateProfile(string scenarioId) {
             if (_loadPhase == IndividualStatePhase.RecoveryRequired) {
@@ -236,6 +239,7 @@ namespace WarAndEconomy.Equipment.Individual {
             }
             _scenarioId = scenarioId;
             _revision++;
+            _loadPhase = IndividualStatePhase.Valid;
             return "First-chain profile activated: scenario=" + scenarioId + "; revision=" + _revision + "\n"
                 + "Recruit volunteers through the normal screen; confirmed recruits get empty records.";
         }
