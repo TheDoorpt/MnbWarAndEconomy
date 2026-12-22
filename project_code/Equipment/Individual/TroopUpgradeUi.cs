@@ -73,10 +73,14 @@ namespace WarAndEconomy.Equipment.Individual {
 
         /// <summary>Handles the variant selection; a stale window or step is ignored.</summary>
         /// <remarks>
-        /// One soldier is upgraded per operation (plan §11.1, quota 1), so the variant choice
-        /// moves straight to the summary with a fixed quantity of one; the quantity step was
-        /// removed because the native engine does not re-render a second inquiry over the first
-        /// (2026-12-22 in-game run). Mass upgrade stays available through the console path.
+        /// One soldier is upgraded per operation (plan §11.1, quota 1). The variant selection
+        /// applies immediately without a second summary dialog: Bannerlord 1.5.7 does not render
+        /// a second inquiry (InquiryData) opened from the callback of the first (MultiSelectionInquiryData),
+        /// so the summary was unreachable visually (2026-12-22 in-game run, confirmed via bridge
+        /// get_inquiry seeing yes_no in memory but the screen showing only the first dialog).
+        /// The variant label now carries the key facts (slots, min class); the exact price and
+        /// item list are shown in the success/refusal message after the commit. Mass upgrade
+        /// stays available through the console path (wae.upgrade_apply [count]).
         /// </remarks>
         private static void OnVariantSelected(TroopUpgradeUiSession session, List<InquiryElement> selected) {
             if (selected == null || selected.Count != 1) {
@@ -91,37 +95,25 @@ namespace WarAndEconomy.Equipment.Individual {
                 "variant#" + index, session.MaxQuantity)) {
                 return;
             }
-            // Quantity is fixed at one for the UI flow; move directly to the summary.
+            // Quantity is fixed at one; move through the state machine to the summary step
+            // so the session invariant (variant chosen, quantity set) holds before committing.
             session.AcceptQuantity(session.WindowNumber, TroopUpgradeUiStep.Quantity, 1);
-            ShowSummaryStep(session);
-        }
-
-        /// <summary>Shows the final summary with the explicit confirm and cancel buttons.</summary>
-        private static void ShowSummaryStep(TroopUpgradeUiSession session) {
-            if (!TroopUpgradeService.TryPlan(session.Quantity, VariantIndex(session),
-                out TroopUpgradePreview? preview, out string error)) {
-                Registry.Close();
-                InformationManager.DisplayMessage(new InformationMessage("WarAndEconomy: " + error));
-                return;
-            }
-            if (preview == null) {
-                Registry.Close();
-                InformationManager.DisplayMessage(new InformationMessage("WarAndEconomy: no preview built."));
-                return;
-            }
-            var data = new InquiryData("Squad equipment", DescribePreview(preview), true, true,
-                "Confirm upgrade", "Cancel",
-                () => OnConfirmed(session, preview), () => OnFlowClosed(session), "");
-            InformationManager.ShowInquiry(data, true, true);
-        }
-
-        /// <summary>Commits the confirmed preview; the action only carries the confirm click.</summary>
-        private static void OnConfirmed(TroopUpgradeUiSession session, TroopUpgradePreview preview) {
             if (!session.AcceptConfirm(session.WindowNumber, TroopUpgradeUiStep.Summary)) {
                 return;
             }
             Registry.Close();
-            TroopUpgradeCommitResult result = TroopUpgradeService.Commit(preview, out string error);
+            // Build the preview and commit immediately; the price and item list are reported
+            // in the result message instead of a separate summary dialog.
+            if (!TroopUpgradeService.TryPlan(session.Quantity, VariantIndex(session),
+                out TroopUpgradePreview? preview, out string error)) {
+                InformationManager.DisplayMessage(new InformationMessage("WarAndEconomy: " + error));
+                return;
+            }
+            if (preview == null) {
+                InformationManager.DisplayMessage(new InformationMessage("WarAndEconomy: no preview built."));
+                return;
+            }
+            TroopUpgradeCommitResult result = TroopUpgradeService.Commit(preview, out error);
             InformationManager.DisplayMessage(new InformationMessage(
                 "WarAndEconomy: " + result + (error.Length > 0 ? ": " + error : " — upgrade committed.")));
         }
@@ -146,7 +138,9 @@ namespace WarAndEconomy.Equipment.Individual {
         /// The full template ItemId list is too long for the native multi-selection row and
         /// overlaps neighbouring elements (2026-12-22 in-game run); the label now names the
         /// variant number, the slot count, and the minimum item class, which fits one row.
-        /// The exact item list stays available in the summary and `wae.equipment_variants`.
+        /// The exact item list stays available in `wae.equipment_variants`; the price and the
+        /// per-slot allocation are reported in the commit result message because the summary
+        /// dialog was removed (the engine does not render a second inquiry over the first).
         /// </remarks>
         private static string DescribeVariant(VariantRead variant) {
             int minClass = 0;
@@ -157,24 +151,6 @@ namespace WarAndEconomy.Equipment.Individual {
             }
             return "Variant " + (variant.Index + 1) + ": " + variant.Slots.Count
                 + " slots, min class " + minClass;
-        }
-
-        /// <summary>Describes the full preview for the confirmation summary.</summary>
-        private static string DescribePreview(TroopUpgradePreview preview) {
-            var text = new StringBuilder();
-            text.AppendLine("Target: " + preview.TargetTroopId + " x" + preview.Count);
-            text.AppendLine("Price per soldier: " + preview.UnitPrice + "; total: " + preview.TotalPrice);
-            text.AppendLine("Experience: not required for the first upgrade.");
-            foreach (SoldierAllocationPlan plan in preview.Plans) {
-                text.Append("Soldier ").Append(plan.SoldierId).Append(": keep=").Append(plan.Keep.Count)
-                    .Append(", take=").Append(plan.Take.Count).Append(", return=").Append(plan.ReturnItems.Count);
-                foreach (SlotAssignment take in plan.Take) {
-                    text.Append(" [slot ").Append(take.SlotIndex).Append(" = ").Append(take.Key.ToLockString()).Append(']');
-                }
-                text.AppendLine();
-            }
-            text.Append("Confirm to take the items, swap the roster, and pay once.");
-            return text.ToString();
         }
 
         /// <summary>Counts the healthy tracked soldiers in the stable order the planner uses.</summary>
